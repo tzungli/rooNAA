@@ -1,0 +1,12 @@
+reset_brcmstb_rescal
+reset_brcmstb
+gpio_brcmstb
+rp1_mailbox
+rp1_fw
+pwm_rp1
+pwm_fan
+sdhci_brcmstb
+mmc_block
+macb
+dwc3
+bcm2708_fb

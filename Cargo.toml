@@ -1,0 +1,30 @@
+# rooNAA: the receiver that runs on the Raspberry Pi. It does not use any code of the player; the
+# only thing they share is the protocol in PROTOCOL.md.
+[package]
+name = "roona"
+version = "0.5.2"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# MPL-2.0: may be part of any product as long as its own source stays available
+symphonia = { version = "0.6.1", default-features = false, features = ["flac", "wav", "pcm", "aiff", "caf", "alac", "isomp4", "aac", "mp3", "ogg", "vorbis", "id3v2"] }
+rustfft = "6"
+# The screen: covers, and the shapes of the letters
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+rustybuzz = "0.20"
+ab_glyph_rasterizer = "0.1"
+# Spotify: its archive is a .tar.gz, and its covers only come over encrypted connections
+flate2 = "1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

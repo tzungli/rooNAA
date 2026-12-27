@@ -1,0 +1,10 @@
+# rooNAA. Everything that needs to be set is on its web page.
+arm_64bit=1
+kernel=vmlinuz
+initramfs initrd.img followkernel
+dtparam=audio=off
+dtoverlay=disable-wifi
+dtoverlay=disable-bt
+disable_splash=1
+boot_delay=0
+hdmi_force_hotplug=0

@@ -1,0 +1,711 @@
+//! One-bit modulators, ported from the DSP of rooPlayer (`crates/roo-dsp/src/dsd.rs`): the same noise
+//! shaping and the same decisions, arranged for the processor of a Raspberry Pi 4.
+//!
+//! All of them are chains of integrators with feed-forward:
+//!
+//! ```text
+//! s0 = leak s0 + c0 (u - y)          s(i) = leak s(i) + c(i) s(i-1) - g s(i+1)
+//! level = u + sum a(i) s(i) + dither     next y = the sign of the level
+//! ```
+//!
+//! `y` is known last, and everything depends on it, so the processor would mostly wait. Written as
+//! matrices, one step is `s = A s + k (u - y)`, and the sum over the new states is
+//! `(a A) s + (a k) (u - y)`. Its first part comes straight from the old states, while the chain
+//! that `A` stands for is still being calculated.
+
+use super::simd::{self, Random, D2, F4, I4};
+
+const LEAK: f64 = 0.999999;
+/// Full scale of PCM is half of what one bit can do, which is the reference level of DSD.
+const SCALE: [f64; 2] = [0.50, 0.48];
+/// 5th and 7th order.
+const C5: [f64; 5] = [0.5, 0.5, 0.4, 0.3, 0.15];
+const C7: [f64; 7] = [0.4, 0.4, 0.3, 0.3, 0.2, 0.2, 0.1];
+const PATHS: usize = 4;
+/// Integrator level that a stable modulator with paths does not reach.
+const DIVERGED: f32 = 4.0;
+const LOST: f32 = 1e30;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// 5th order, decides at once.
+    Sdm5,
+    /// 7th order, decides at once.
+    Sdm7,
+    /// 5th order, follows four paths and decides 32 bits later.
+    Ec5,
+    /// 7th order, follows four paths and decides 32 bits later.
+    Ec7,
+}
+
+impl Kind {
+    /// Level of the bits for a full level of the samples.
+    pub(super) fn scale(self) -> f64 {
+        SCALE[matches!(self, Self::Sdm7 | Self::Ec7) as usize]
+    }
+
+    pub(super) const ALL: [Self; 4] = [Self::Sdm5, Self::Sdm7, Self::Ec5, Self::Ec7];
+}
+
+/// The noise shaping for one rate. `w`, `b` and `free` rate where a path is heading: two directions of
+/// its states cost nothing up to `free`, and the square beyond.
+#[derive(Clone, Copy)]
+struct Shape<const N: usize> {
+    /// Multiple of 44.1 or 48 kHz.
+    rate: u32,
+    g: [f64; 3],
+    a: [f64; N],
+    w: [[f64; N]; 2],
+    b: [f64; 2],
+    free: [f64; 2],
+}
+
+mod shapes {
+    use super::Shape;
+
+    pub(super) const SDM5: [Shape<5>; 4] = [
+        Shape { rate: 512, g: [2.6753e-5, 1.8678e-4, 0.0], a: [1.167550, 0.882446, 0.571927, 0.330361, 0.211115], w: [[0.0; 5]; 2], b: [0.0; 2], free: [0.0; 2] },
+        Shape { rate: 256, g: [1.0701e-4, 7.4710e-4, 0.0], a: [1.167598, 0.882338, 0.571526, 0.329978, 0.210111], w: [[0.0; 5]; 2], b: [0.0; 2], free: [0.0; 2] },
+        Shape { rate: 128, g: [4.2805e-4, 2.9883e-3, 0.0], a: [1.167792, 0.881907, 0.569920, 0.328447, 0.206106], w: [[0.0; 5]; 2], b: [0.0; 2], free: [0.0; 2] },
+        Shape { rate: 64, g: [1.7121e-3, 1.1952e-2, 0.0], a: [1.168565, 0.880190, 0.563485, 0.322320, 0.190215], w: [[0.0; 5]; 2], b: [0.0; 2], free: [0.0; 2] },
+    ];
+    pub(super) const SDM7: [Shape<7>; 4] = [
+        Shape { rate: 512, g: [1.9437e-5, 9.4667e-5, 2.9441e-4], a: [1.388919, 1.223895, 1.003589, 0.595969, 0.380464, 0.162117, 0.072051], w: [[0.0; 7]; 2], b: [0.0; 2], free: [0.0; 2] },
+        Shape { rate: 256, g: [7.7748e-5, 3.7867e-4, 1.1776e-3], a: [1.389009, 1.223628, 1.002543, 0.594685, 0.378470, 0.161060, 0.070423], w: [[0.0; 7]; 2], b: [0.0; 2], free: [0.0; 2] },
+        Shape { rate: 128, g: [3.1099e-4, 1.5146e-3, 4.7103e-3], a: [1.389371, 1.222558, 0.998359, 0.589548, 0.370519, 0.156853, 0.064007], w: [[0.0; 7]; 2], b: [0.0; 2], free: [0.0; 2] },
+        Shape { rate: 64, g: [1.2439e-3, 6.0581e-3, 1.8839e-2], a: [1.390815, 1.218295, 0.981571, 0.568986, 0.339084, 0.140386, 0.039812], w: [[0.0; 7]; 2], b: [0.0; 2], free: [0.0; 2] },
+    ];
+    pub(super) const EC5: [Shape<5>; 4] = [
+        Shape { rate: 512, g: [2.314086e-5, 1.727497e-4, 0.0], a: [1.476273, 1.143898, 1.443468, 0.556438, 1.535153], w: [[7.416916, 6.183784, 4.844527, 2.731201, 3.643603], [0.810953, 3.090492, 4.446254, 2.600235, 5.427743]], b: [3.708462, 0.405477], free: [5.654061, 2.932277] },
+        Shape { rate: 256, g: [9.256321e-5, 6.909942e-4, 0.0], a: [1.476773, 1.144680, 1.445096, 0.557084, 1.537086], w: [[7.419636, 6.185463, 4.848151, 2.732770, 3.647596], [0.815438, 3.094864, 4.453937, 2.604400, 5.438641]], b: [3.709822, 0.407719], free: [5.642650, 2.907582] },
+        Shape { rate: 128, g: [3.702494e-4, 2.763905e-3, 0.0], a: [1.478769, 1.147808, 1.451621, 0.559678, 1.544847], w: [[7.429962, 6.203530, 4.867415, 2.744176, 3.658530], [0.813694, 3.099411, 4.469049, 2.612764, 5.456997]], b: [3.714985, 0.406847], free: [5.651616, 2.925978] },
+        Shape { rate: 64, g: [1.480943e-3, 1.105448e-2, 0.0], a: [1.482903, 1.153478, 1.460985, 0.562286, 1.541802], w: [[7.442440, 6.220012, 4.881799, 2.740500, 3.623454], [0.812483, 3.104261, 4.487334, 2.608794, 5.424849]], b: [3.721224, 0.406242], free: [5.667273, 2.921530] },
+    ];
+    pub(super) const EC7: [Shape<7>; 4] = [
+        Shape { rate: 512, g: [1.560771e-5, 8.514199e-5, 2.754698e-4], a: [1.698021, 1.932226, 2.359742, 1.691829, 1.757485, 0.840828, 1.186154], w: [[27.997084, 29.042265, 28.717284, 19.899499, 16.677424, 8.546941, 8.529664], [3.113464, 15.404388, 24.475066, 20.367397, 20.731335, 10.987636, 13.490645]], b: [11.198845, 1.245387], free: [16.899422, 8.606800] },
+        Shape { rate: 256, g: [6.243076e-5, 3.405665e-4, 1.101871e-3], a: [1.698883, 1.934295, 2.363504, 1.695009, 1.759966, 0.842087, 1.186087], w: [[28.009425, 29.060477, 28.743826, 19.919760, 16.683047, 8.551440, 8.512988], [3.128292, 15.431931, 24.519898, 20.403686, 20.757107, 11.000362, 13.483878]], b: [11.203781, 1.251318], free: [16.876719, 8.552989] },
+        Shape { rate: 128, g: [2.497219e-4, 1.362243e-3, 4.407364e-3], a: [1.702280, 1.942450, 2.378325, 1.707522, 1.769565, 0.846933, 1.185429], w: [[28.062443, 29.176427, 28.902640, 20.039315, 16.734890, 8.584503, 8.457378], [3.117251, 15.458106, 24.625097, 20.504228, 20.823158, 11.033183, 13.431801]], b: [11.224989, 1.246902], free: [16.900840, 8.599895] },
+        Shape { rate: 64, g: [9.988688e-4, 5.448600e-3, 1.762752e-2], a: [1.715089, 1.973319, 2.434438, 1.754647, 1.803254, 0.863544, 1.177134], w: [[28.259857, 29.585041, 29.467682, 20.459195, 16.881940, 8.680890, 8.191503], [3.116775, 15.606362, 25.067865, 20.901875, 21.068405, 11.144425, 13.198658]], b: [11.303954, 1.246711], free: [17.000320, 8.621740] },
+    ];}
+
+fn shape<const N: usize>(of: &[Shape<N>; 4], rate: u32) -> Shape<N> {
+    *of.iter().find(|s| s.rate <= rate).unwrap_or(&of[3])
+}
+
+/// `a + b * c`, in one step where the processor has it.
+#[inline(always)]
+fn fma(a: f64, b: f64, c: f64) -> f64 {
+    if cfg!(target_arch = "aarch64") { b.mul_add(c, a) } else { a + b * c }
+}
+
+/// Leaves up to 0.65 alone and bends what is above, so that it stays below 0.715, where the
+/// modulators are still stable. With the usual headroom of 4 dB nothing gets there.
+#[inline(always)]
+fn soft_knee(x: f64) -> f64 {
+    let over = x.abs() - 0.65;
+    if over <= 0.0 { x } else { (0.65 + 0.065 * over / (0.065 + over)).copysign(x) }
+}
+
+/// Noise, high-passed so that little of it is audible: two numbers of 8 bits added up, less the two before.
+#[derive(Clone)]
+struct Dither {
+    random: Random,
+}
+
+impl Dither {
+    /// Whole numbers stand for multiples of this in the modulators that calculate with them.
+    const UNIT: f64 = 1.0 / 4_194_304.0;
+    const LEVEL: i16 = (0.0125 * 0.707 / 104.5 * std::f64::consts::FRAC_1_SQRT_2 / Self::UNIT) as i16;
+
+    fn new(seed: u64) -> Self {
+        let mut x = seed;
+        let mut next = || {
+            x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let z = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            let z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        };
+        Self { random: Random::new(std::array::from_fn(|_| [next(), next()])) }
+    }
+
+    #[inline(always)]
+    fn add_to(&mut self, levels: [I4; 2]) -> [I4; 2] {
+        self.random.add_to(levels, Self::LEVEL)
+    }
+}
+
+/// Fills the bits between two samples with a cubic curve, three additions per bit.
+struct Curve {
+    /// The last three samples.
+    x: [f64; 3],
+    scale: f64,
+}
+
+impl Curve {
+    /// The curve between the two samples in the middle. Moves on by one sample.
+    #[inline(always)]
+    fn next(&mut self, sample: f64, step: f64) -> [f64; 4] {
+        let p3 = soft_knee(sample) * self.scale;
+        let [p0, p1, p2] = self.x;
+        self.x = [p1, p2, p3];
+        let (m1, m2) = (0.5 * (p2 - p0), 0.5 * (p3 - p1));
+        let a = (2.0 * (p1 - p2) + m1 + m2) * step * step * step;
+        let b = (3.0 * (p2 - p1) - 2.0 * m1 - m2) * step * step;
+        let c = m1 * step;
+        [p1, a + b + c, 6.0 * a + 2.0 * b, 6.0 * a]
+    }
+}
+
+/// One step as `A` (by `c`, `g` and the leak) and `k`.
+struct Loop<const N: usize> {
+    c: [f64; N],
+    /// What is taken of the next state.
+    g: [f64; N],
+    k: [f64; N],
+    leak: f64,
+}
+
+impl<const N: usize> Loop<N> {
+    fn new(c: [f64; N], s: &Shape<N>, leak: f64) -> Self {
+        let mut g = [0.0; N];
+        for (i, v) in s.g.iter().enumerate() {
+            if 2 * i + 2 < N {
+                g[2 * i + 1] = *v;
+            }
+        }
+        let mut k = c;
+        for i in 1..N {
+            k[i] *= k[i - 1];
+        }
+        Self { c, g, k, leak }
+    }
+
+    /// `A s`
+    #[inline(always)]
+    fn step(&self, s: &[f64; N]) -> [f64; N] {
+        let mut z = [s[0] * self.leak; N];
+        for i in 1..N {
+            z[i] = fma(s[i] * self.leak, self.c[i], z[i - 1]);
+            if i % 2 == 1 && i + 1 < N {
+                z[i] = fma(z[i], -self.g[i], s[i + 1]);
+            }
+        }
+        z
+    }
+
+    /// `row A`
+    fn before(&self, row: &[f64; N]) -> [f64; N] {
+        std::array::from_fn(|i| {
+            let mut unit = [0.0; N];
+            unit[i] = 1.0;
+            dot(row, &self.step(&unit))
+        })
+    }
+}
+
+fn dot<const N: usize>(a: &[f64; N], b: &[f64; N]) -> f64 {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
+}
+
+/// The modulators that decide at once, eight bits at a time.
+///
+/// Decided one by one, every bit has to pass through all integrators before the next one can be decided,
+/// and the processor mostly waits. But the step is linear apart from the sign, so eight steps are one
+/// matrix. With `w = A s - k y`, which already holds the last decision, a step is
+///
+/// ```text
+/// level = a w + (1 + a k) u + dither     next w = A w + A k u - k y
+/// ```
+///
+/// What the states and the input add to eight levels is calculated for all of them together. What the
+/// bits add is looked up, for four of them at a time. Only the few sums between those four are done in
+/// turn, with whole numbers, which takes a third of the time. What the next states will add to their
+/// eight levels is a matrix as well, so it is prepared from the present states, and nothing waits for it.
+///
+/// The states need double precision. For the levels single precision is enough, because their errors go
+/// through the noise shaping like those of the one-bit decision, which are ten million times larger.
+///
+/// `H` pairs hold the states: nothing and the first one, then each resonator. A state acts on its own
+/// pair and those after it.
+struct Direct<const N: usize, const H: usize> {
+    clamp: f64,
+    w: [D2; H],
+    /// What the states add to the next eight levels.
+    ahead: Levels,
+    /// What each state adds to the next states, and to the levels after these eight.
+    by_state: [[Column<H>; 2]; H],
+    /// What the input adds, also to these eight levels: a straight line through eight bits, as its first
+    /// value and its slope, or eight single numbers.
+    by_line: [Column<H>; 2],
+    by_input: [[Column<H>; 2]; 4],
+    /// What four bits add, one if negative and the oldest highest: the first four and the last four.
+    first: [Column<H>; 16],
+    last: [Column<H>; 16],
+    /// What the first four bits add to the last four levels.
+    between: [[i32; 4]; 16],
+    /// What a positive bit takes from the level one, two and three bits later.
+    taken: [i32; 3],
+}
+
+const BITS: usize = 8;
+
+type Levels = [F4; 2];
+
+#[derive(Clone, Copy)]
+struct Column<const H: usize> {
+    levels: Levels,
+    next: [D2; H],
+    ahead: Levels,
+}
+
+fn levels(v: &[f64; BITS]) -> Levels {
+    [0, 4].map(|i| simd::load(std::array::from_fn(|j| v[i + j] as f32)))
+}
+
+fn whole(v: f64) -> i32 {
+    (v / Dither::UNIT).round() as i32
+}
+
+/// The curve after one bit.
+#[inline(always)]
+fn along(r: [f64; 4]) -> [f64; 4] {
+    [r[0] + r[1], r[1] + r[2], r[2] + r[3], r[3]]
+}
+
+/// The straight line that is nearest to the next eight bits of the curve. Its average and its first moment
+/// are the same, and what differs is far above the audible range.
+#[inline(always)]
+fn line(r: &[f64; 4]) -> [f64; 2] {
+    // `n (n - 1) / 2` and `n (n - 1) (n - 2) / 6` from 0 to 7, by least squares
+    [fma(fma(r[0], -3.5, r[2]), -7.0, r[3]), fma(fma(r[1], 3.0, r[2]), 4.5, r[3])]
+}
+
+impl<const N: usize, const H: usize> Direct<N, H> {
+    fn new(shape: Shape<N>, c: [f64; N], clamp: f64) -> Self {
+        let of = Loop::new(c, &shape, LEAK);
+        let gain = 1.0 + dot(&shape.a, &of.k);
+        // What becomes of states and inputs while the bits are left out, and of one positive bit
+        let respond = |mut w: [f64; N], input: &dyn Fn(usize) -> f64, bit: Option<usize>| {
+            let levels: [f64; BITS] = std::array::from_fn(|i| {
+                let u = input(i);
+                let level = dot(&shape.a, &w) + gain * u;
+                w = of.step(&std::array::from_fn(|j| w[j] + of.k[j] * u));
+                if bit == Some(i) {
+                    w = std::array::from_fn(|j| w[j] - of.k[j]);
+                }
+                level
+            });
+            (levels, w)
+        };
+        let at = |w: &[f64; N], i: usize| i.checked_sub(1).map_or(0.0, |i| w[i]);
+        let column = |(l, w): ([f64; BITS], [f64; N])| Column {
+            levels: levels(&l),
+            next: std::array::from_fn(|h| D2::new([at(&w, 2 * h), at(&w, 2 * h + 1)])),
+            ahead: levels(&respond(w, &|_| 0.0, None).0),
+        };
+        let none = [0.0; N];
+        let one: [_; BITS] = std::array::from_fn(|i| respond(none, &|_| 0.0, Some(i)));
+        // The sum over four bits from `from` on
+        let four = |from: usize, pattern: usize| {
+            let mut sum = ([0.0; BITS], [0.0; N]);
+            for (i, (levels, w)) in one[from..from + 4].iter().enumerate() {
+                let y = if pattern >> (3 - i) & 1 == 0 { 1.0 } else { -1.0 };
+                sum.0.iter_mut().zip(levels).for_each(|(s, v)| *s += y * v);
+                sum.1.iter_mut().zip(w).for_each(|(s, v)| *s += y * v);
+            }
+            sum
+        };
+        Self {
+            clamp,
+            w: [D2::new([0.0; 2]); H],
+            ahead: [simd::splat(0.0); 2],
+            by_state: std::array::from_fn(|h| [0, 1].map(|j| column(respond(std::array::from_fn(|i| (i + 1 == 2 * h + j) as u32 as f64), &|_| 0.0, None)))),
+            by_line: [column(respond(none, &|_| 1.0, None)), column(respond(none, &|n| n as f64, None))],
+            by_input: std::array::from_fn(|i| [0, 1].map(|j| column(respond(none, &|n| (n == 2 * i + j) as u32 as f64, None)))),
+            first: std::array::from_fn(|p| column(four(0, p))),
+            last: std::array::from_fn(|p| column(four(4, p))),
+            between: std::array::from_fn(|p| std::array::from_fn(|i| whole(four(0, p).0[4 + i]))),
+            taken: std::array::from_fn(|i| whole(-one[0].0[i + 1])),
+        }
+    }
+
+    /// Eight bits, one if negative and the oldest highest. `columns` belong to `input`.
+    #[inline(always)]
+    fn eight<const I: usize>(&self, w: &mut [D2; H], ahead: &mut Levels, columns: [&[Column<H>; 2]; I], input: [D2; I], noise: &mut Dither) -> u32 {
+        let mut now = *ahead;
+        let mut next = [D2::new([0.0; 2]); H];
+        let mut later = [simd::splat(0.0); 2];
+        for ([a, b], v) in columns.into_iter().zip(input) {
+            let single = F4::join(v, v);
+            for i in 0..2 {
+                now[i] = now[i].plus_lane::<0>(a.levels[i], single).plus_lane::<1>(b.levels[i], single);
+                later[i] = later[i].plus_lane::<0>(a.ahead[i], single).plus_lane::<1>(b.ahead[i], single);
+            }
+            for h in 0..H {
+                next[h] = next[h].plus::<0>(a.next[h], v).plus::<1>(b.next[h], v);
+            }
+        }
+        for h in 0..H {
+            let [a, b] = &self.by_state[h];
+            for i in h..H {
+                if h > 0 {
+                    next[i] = next[i].plus::<0>(a.next[i], w[h]);
+                }
+                next[i] = next[i].plus::<1>(b.next[i], w[h]);
+            }
+        }
+        for h in (0..H).step_by(2) {
+            let ([a, b], more) = (&self.by_state[h], self.by_state.get(h + 1));
+            let single = F4::join(w[h], if h + 1 < H { w[h + 1] } else { w[h] });
+            for i in 0..2 {
+                if h > 0 {
+                    later[i] = later[i].plus_lane::<0>(a.ahead[i], single);
+                }
+                later[i] = later[i].plus_lane::<1>(b.ahead[i], single);
+                if let Some([c, d]) = more {
+                    later[i] = later[i].plus_lane::<2>(c.ahead[i], single).plus_lane::<3>(d.ahead[i], single);
+                }
+            }
+        }
+        let [a, b] = noise.add_to(now.map(|l| l.fixed())).map(|l| l.array());
+        let high = self.four(a);
+        let (first, between) = (&self.first[high], &self.between[high]);
+        let low = self.four(std::array::from_fn(|i| b[i].wrapping_add(between[i])));
+        let last = &self.last[low];
+        *w = std::array::from_fn(|i| next[i].add(first.next[i]).add(last.next[i]));
+        *ahead = std::array::from_fn(|i| later[i].add(first.ahead[i]).add(last.ahead[i]));
+        (high << 4 | low) as u32
+    }
+
+    fn look_ahead(&self, w: &[D2; H]) -> Levels {
+        let mut sum = [simd::splat(0.0); 2];
+        for ([a, b], v) in self.by_state.iter().zip(w) {
+            let single = F4::join(*v, *v);
+            for i in 0..2 {
+                sum[i] = sum[i].plus_lane::<0>(a.levels[i], single).plus_lane::<1>(b.levels[i], single);
+            }
+        }
+        sum
+    }
+
+    /// Decides four bits in turn.
+    #[inline(always)]
+    fn four(&self, [l0, l1, l2, l3]: [i32; 4]) -> usize {
+        let t = &self.taken;
+        // All ones if negative, which turns the sign of what is taken
+        let s0 = l0 >> 31;
+        let s1 = l1.wrapping_sub(t[0] ^ s0) >> 31;
+        let s2 = l2.wrapping_sub(t[1] ^ s0).wrapping_sub(t[0] ^ s1) >> 31;
+        let s3 = l3.wrapping_sub(t[2] ^ s0).wrapping_sub(t[1] ^ s1).wrapping_sub(t[0] ^ s2) >> 31;
+        (s0 & 8 | s1 & 4 | s2 & 2 | s3 & 1) as usize
+    }
+
+    fn run(&mut self, x: &[f64], width: usize, curve: &mut Curve, dither: &mut Dither, out: &mut Vec<u32>) {
+        let (mut w, mut ahead, mut noise) = (self.w, self.ahead, dither.clone());
+        let step = 1.0 / width as f64;
+        let single = self.by_input.each_ref();
+        for word in x.chunks_exact(32 / width) {
+            let mut bits = 0u32;
+            if width >= BITS {
+                for sample in word {
+                    let mut r = curve.next(*sample, step);
+                    for _ in 0..width / BITS {
+                        bits = bits << 8 | self.eight(&mut w, &mut ahead, [&self.by_line], [D2::new(line(&r))], &mut noise);
+                        // Eight bits further
+                        r = [r[0] + 8.0 * r[1] + 28.0 * r[2] + 56.0 * r[3], r[1] + 8.0 * r[2] + 28.0 * r[3], r[2] + 8.0 * r[3], r[3]];
+                    }
+                }
+            } else {
+                for samples in word.chunks_exact(BITS / width) {
+                    let mut u = [0.0; BITS];
+                    for (u, sample) in u.chunks_exact_mut(width).zip(samples) {
+                        let mut r = curve.next(*sample, step);
+                        for u in u {
+                            *u = r[0];
+                            r = along(r);
+                        }
+                    }
+                    let u = std::array::from_fn(|i| D2::new([u[2 * i], u[2 * i + 1]]));
+                    bits = bits << 8 | self.eight(&mut w, &mut ahead, single, u, &mut noise);
+                }
+            }
+            out.push(!bits);
+            let (first, last) = (w[0].array()[1], w[H - 1].array()[1]);
+            if !(first.abs() <= self.clamp && last.abs() <= self.clamp) {
+                w = w.map(|w| D2::new(w.array().map(|v| if v.is_finite() { v.clamp(-self.clamp, self.clamp) } else { 0.0 })));
+                ahead = self.look_ahead(&w);
+            }
+        }
+        (self.w, self.ahead, *dither) = (w, ahead, noise);
+    }
+}
+
+/// The modulators that follow several paths and decide later, which one was best.
+///
+/// Eight bits are decided at a time, 25 to 32 bits later. The integrators do not leak: single precision
+/// would hardly notice it, and the paths are watched anyway.
+struct Paths<const N: usize> {
+    shape: Shape<N>,
+    of: Loop<N>,
+    s: [[f32; PATHS]; N],
+    y: [f32; PATHS],
+    cost: [f32; PATHS],
+    bits: [u32; PATHS],
+}
+
+const ONE_PATH: [f32; PATHS] = [0.0, LOST, LOST, LOST];
+
+impl<const N: usize> Paths<N> {
+    fn new(shape: Shape<N>, c: [f64; N]) -> Self {
+        Self { of: Loop::new(c, &shape, 1.0), shape, s: [[0.0; PATHS]; N], y: [1.0; PATHS], cost: ONE_PATH, bits: [0xAAAA_AAAA; PATHS] }
+    }
+
+    fn run(&mut self, x: &[f64], width: usize, curve: &mut Curve, dither: &mut Dither, out: &mut Vec<u32>) {
+        let single = |v: &[f64; N]| v.map(|v| v as f32);
+        let (c, g, k) = (single(&self.of.c), single(&self.of.g), single(&self.of.k));
+        let rows = [self.shape.a, self.shape.w[0], self.shape.w[1]].map(|r| single(&self.of.before(&r)));
+        let (b, free) = (self.shape.b.map(|v| v as f32), self.shape.free.map(|v| v as f32));
+        let gain = dot(&self.shape.a, &self.of.k) as f32;
+        let turn = self.shape.w.map(|w| dot(&w, &self.of.k) as f32);
+        let sums = |s: &[F4; N]| {
+            rows.map(|r| {
+                let mut t = s[0].scale(r[0]);
+                for i in 1..N {
+                    t = t.plus(s[i], r[i]);
+                }
+                t
+            })
+        };
+        let mut s = self.s.map(simd::load);
+        let mut t = sums(&s);
+        let (mut y, mut cost, mut bits) = (simd::load(self.y), simd::load(self.cost), simd::load_u(self.bits));
+        let one = simd::splat(1.0);
+        let limits = [0, 1].map(|r| (simd::splat(b[r]), simd::splat(-b[r]), simd::splat(free[r])));
+        let mut noise = dither.clone();
+        let step = 1.0 / width as f64;
+        let mut inputs = [0.0f32; 32];
+        for word in x.chunks_exact(32 / width) {
+            for (inputs, sample) in inputs.chunks_exact_mut(width).zip(word) {
+                let mut r = curve.next(*sample, step);
+                for u in inputs {
+                    *u = r[0] as f32;
+                    r = along(r);
+                }
+            }
+            let mut decided = 0u32;
+            for inputs in inputs.chunks_exact(BITS) {
+                let [n0, n1] = noise.add_to([simd::splat(0.0).fixed(); 2]).map(|n| n.float().array());
+                for (i, u) in inputs.iter().enumerate() {
+                    let u = *u;
+                    let v = simd::splat(u).sub(y);
+
+                    // What +1 and -1 would cost every path
+                    let level = t[0].plus(v, gain).add(simd::splat(u + if i < 4 { n0[i] } else { n1[i - 4] }));
+                    let up = cost.plus_square(level.sub(one));
+                    let down = cost.plus_square(level.add(one));
+                    let (mut rank_up, mut rank_down) = (up, down);
+                    for r in 0..2 {
+                        let q = t[r + 1].plus(v, turn[r]).add(simd::splat(b[r] * u));
+                        let (plus, minus, free) = limits[r];
+                        rank_up = rank_up.plus_square(q.beyond(plus, free));
+                        rank_down = rank_down.plus_square(q.beyond(minus, free));
+                    }
+                    let (pick, new_y) = simd::best_four(rank_up, rank_down);
+
+                    // The states of all paths after this step, and what the next one needs of them. It
+                    // does not depend on what was picked
+                    let mut z = s;
+                    for i in 1..N {
+                        z[i] = s[i].plus(z[i - 1], c[i]);
+                        if i % 2 == 1 && i + 1 < N {
+                            z[i] = z[i].plus(s[i + 1], -g[i]);
+                        }
+                    }
+                    let new: [F4; N] = std::array::from_fn(|i| z[i].plus(v, k[i]));
+                    t = sums(&new).map(|t| t.pick(pick));
+                    s = new.map(|s| s.pick(pick));
+                    cost = up.pick2(down, pick);
+                    y = new_y;
+                    bits = bits.pick(pick).push(y);
+                }
+                // The oldest eight bits of the best path count, and paths with others are lost
+                let (costs, all) = (cost.array(), bits.array());
+                let best = (1..PATHS).fold(0, |b, i| if costs[i] < costs[b] { i } else { b });
+                let oldest = all[best] >> 24;
+                decided = decided << 8 | oldest;
+                if all.iter().any(|b| b >> 24 != oldest) {
+                    cost = cost.add(simd::load(all.map(|b| if b >> 24 == oldest { 0.0 } else { LOST })));
+                }
+            }
+            out.push(decided);
+            // Only the differences count
+            cost = cost.sub(simd::splat(cost.min()));
+            let costs = cost.array();
+            let far = s.iter().map(|s| s.largest()).fold(0.0, |m, v| if v <= m { m } else { v });
+            if !(far <= DIVERGED) {
+                // A path that got lost may have any state; one that is alive must not
+                let states = s.map(|s| s.array());
+                let bad = |i: usize| costs[i] < LOST / 2.0 && !states.iter().all(|s| s[i].abs() <= DIVERGED);
+                if (0..PATHS).any(bad) || costs.iter().any(|c| c.is_nan()) {
+                    s = [simd::splat(0.0); N];
+                    t = sums(&s);
+                    cost = simd::load(ONE_PATH);
+                }
+            }
+            if costs.iter().any(|c| *c > LOST) {
+                cost = simd::load(cost.array().map(|c| c.min(LOST)));
+            }
+        }
+        self.cost = cost.array();
+        self.s = s.map(|s| s.array());
+        (self.y, self.bits, *dither) = (y.array(), bits.array(), noise);
+    }
+}
+
+enum Any {
+    Direct5(Direct<5, 3>),
+    Direct7(Direct<7, 4>),
+    Paths5(Paths<5>),
+    Paths7(Paths<7>),
+}
+
+/// Makes DSD of one channel.
+pub struct Modulator {
+    any: Any,
+    curve: Curve,
+    dither: Dither,
+}
+
+impl Modulator {
+    /// `rate` is the multiple of 44.1 or 48 kHz. Both channels need different seeds.
+    pub fn new(kind: Kind, rate: u32, seed: u64) -> Self {
+        let (any, scale) = match kind {
+            Kind::Sdm5 => (Any::Direct5(Direct::new(shape(&shapes::SDM5, rate), C5, 6.0)), SCALE[0]),
+            Kind::Sdm7 => (Any::Direct7(Direct::new(shape(&shapes::SDM7, rate), C7, 8.0)), SCALE[1]),
+            Kind::Ec5 => (Any::Paths5(Paths::new(shape(&shapes::EC5, rate), C5)), SCALE[0]),
+            Kind::Ec7 => (Any::Paths7(Paths::new(shape(&shapes::EC7, rate), C7)), SCALE[1]),
+        };
+        Self { any, curve: Curve { x: [0.0; 3], scale }, dither: Dither::new(seed) }
+    }
+
+    /// Adds 32 bits, oldest first, for every `32 / width` samples. `x.len()` must be a multiple of that.
+    pub fn run(&mut self, x: &[f64], width: usize, out: &mut Vec<u32>) {
+        debug_assert!(32 % width == 0 && x.len() % (32 / width) == 0);
+        let (curve, dither) = (&mut self.curve, &mut self.dither);
+        match &mut self.any {
+            Any::Direct5(m) => m.run(x, width, curve, dither, out),
+            Any::Direct7(m) => m.run(x, width, curve, dither, out),
+            Any::Paths5(m) => m.run(x, width, curve, dither, out),
+            Any::Paths7(m) => m.run(x, width, curve, dither, out),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One bit after the other, as the formulas say.
+    struct Stepwise<const N: usize> {
+        shape: Shape<N>,
+        of: Loop<N>,
+        clamp: f64,
+        s: [f64; N],
+        y: f64,
+    }
+
+    impl<const N: usize> Stepwise<N> {
+        fn new(shape: Shape<N>, c: [f64; N], clamp: f64) -> Self {
+            Self { of: Loop::new(c, &shape, LEAK), shape, clamp, s: [0.0; N], y: 0.0 }
+        }
+
+        fn run(&mut self, x: &[f64], width: usize, curve: &mut Curve, dither: &mut Dither, out: &mut Vec<u32>) {
+            let (k, gain, row) = (&self.of.k, dot(&self.shape.a, &self.of.k), self.of.before(&self.shape.a));
+            let (mut s, mut y, mut noise) = (self.s, self.y, dither.clone());
+            let step = 1.0 / width as f64;
+            let mut ready = Vec::new();
+            let mut next_noise = || {
+                if ready.is_empty() {
+                    let eight = noise.add_to([simd::splat(0.0).fixed(); 2]).map(|v| v.array());
+                    ready = eight.as_flattened().iter().rev().map(|v| *v as f64 * Dither::UNIT).collect();
+                }
+                ready.pop().unwrap()
+            };
+            for word in x.chunks_exact(32 / width) {
+                let mut bits = 0u32;
+                for sample in word {
+                    let mut r = curve.next(*sample, step);
+                    for _ in 0..width {
+                        let u = r[0];
+                        r = [r[0] + r[1], r[1] + r[2], r[2] + r[3], r[3]];
+                        let v = u - y;
+                        let mut sum = row[0] * s[0];
+                        for i in 1..N {
+                            sum = fma(sum, row[i], s[i]);
+                        }
+                        let level = fma(sum + (u + next_noise()), gain, v);
+                        y = 1f64.copysign(level);
+                        bits = bits << 1 | (level.to_bits() >> 63) as u32;
+                        let z = self.of.step(&s);
+                        for i in 0..N {
+                            s[i] = fma(z[i], k[i], v);
+                        }
+                    }
+                }
+                out.push(!bits);
+                if !(s[0].abs() <= self.clamp && s[N - 1].abs() <= self.clamp) {
+                    s = s.map(|v| if v.is_finite() { v.clamp(-self.clamp, self.clamp) } else { 0.0 });
+                }
+            }
+            (self.s, self.y, *dither) = (s, y, noise);
+        }
+    }
+
+    #[test]
+    fn eight_at_a_time_decide_like_one_at_a_time() {
+        fn check<const N: usize, const H: usize>(shapes: &[Shape<N>; 4], c: [f64; N]) {
+            for s in shapes {
+                let width = s.rate as usize / 32;
+                // Straight, because the bits of the higher rates follow straight lines
+                let ramp = |i: i32| i as f64 / 6400.0 - 0.5;
+                let x: Vec<f64> = (0..6400).map(ramp).collect();
+                let (mut a, mut b) = (Vec::new(), Vec::new());
+                let curve = || Curve { x: [-3, -2, -1].map(|i| 0.5 * ramp(i)), scale: 0.5 };
+                Direct::<N, H>::new(*s, c, 8.0).run(&x, width, &mut curve(), &mut Dither::new(1), &mut a);
+                Stepwise::new(*s, c, 8.0).run(&x, width, &mut curve(), &mut Dither::new(1), &mut b);
+                // Rounding grows until one decision differs at some time, and from then on nothing is alike
+                let same = a.iter().zip(&b).take_while(|(a, b)| a == b).count();
+                println!("order {N}, {}: {} of {} bits alike", s.rate, same * 32, a.len() * 32);
+                assert!(same * 32 >= 4096, "order {N}, {}: {same}", s.rate);
+            }
+        }
+        check::<5, 3>(&shapes::SDM5, C5);
+        check::<7, 4>(&shapes::SDM7, C7);
+    }
+
+    #[test]
+    fn silence_follows_an_overload() {
+        for kind in Kind::ALL {
+            let mut m = Modulator::new(kind, 64, 3);
+            let mut out = Vec::new();
+            let mut r = 1u32;
+            // Square waves far above what fits, at 32 times 44.1 kHz
+            let loud: Vec<f64> = (0..160_000)
+                .map(|i| {
+                    if i % 40 == 0 {
+                        r = r.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    }
+                    if r >> 31 == 0 { 3.0 } else { -3.0 }
+                })
+                .collect();
+            m.run(&loud, 2, &mut out);
+            out.clear();
+            m.run(&vec![0.0; 320_000], 2, &mut out);
+            // Averages of 1024 bits have next to nothing left of the shaped noise
+            let tail = &out[out.len() / 2..];
+            let worst = tail.chunks_exact(32).map(|w| (w.iter().map(|w| w.count_ones()).sum::<u32>() as f64 / 512.0 - 1.0).abs()).fold(0.0, f64::max);
+            assert!(worst < 0.02, "{kind:?}: {worst}");
+        }
+    }
+}

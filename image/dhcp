@@ -1,0 +1,14 @@
+#!/bin/sh
+own=$(cat /sys/class/net/eth0/address)
+local="169.254.$((0x$(echo "$own" | cut -d: -f5) % 254 + 1)).$((0x$(echo "$own" | cut -d: -f6) % 254 + 1))"
+case "$1" in
+    deconfig) ip link set "$interface" up ;;
+    leasefail) ip addr add "$local/16" broadcast + scope link dev "$interface" 2>/dev/null
+        ip route add 255.255.255.255 dev "$interface" 2>/dev/null
+        ip route add 224.0.0.0/4 dev "$interface" 2>/dev/null ;;
+    bound | renew)
+        ip addr show dev "$interface" | grep -q "inet $ip/" && exit
+        ip addr flush dev "$interface"
+        ip addr add "$ip/$mask" broadcast + dev "$interface"
+        for r in $router; do ip route add default via "$r" dev "$interface"; break; done ;;
+esac

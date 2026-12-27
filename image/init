@@ -1,0 +1,75 @@
+#!/bin/sh
+# The whole system runs from memory. The card is only read at the start and written when a setting
+# is saved, so the power can be cut at any time.
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs dev /dev 2>/dev/null
+exec < /dev/null > /dev/null 2>&1
+mkdir -p /dev/pts /run /boot /tmp
+mount -t tmpfs tmpfs /run
+
+say() { echo "$*" > /dev/kmsg; echo "$*" > /dev/tty1 2>/dev/null; }
+
+# Reports native DSD for Amanero boards whose firmware the kernel does not list
+modprobe snd-usb-audio quirk_flags=16d0:071a:dsd_raw
+for m in $(cat /etc/modules); do modprobe -q "$m" 2>/dev/null; done
+
+i=0
+while [ $i -lt 40 ]; do
+    for p in /dev/mmcblk*p1 /dev/sd?1 /dev/vda1; do
+        [ -b "$p" ] || continue
+        mount -t vfat -o ro,noatime "$p" /boot 2>/dev/null || continue
+        [ -e /boot/roona.id ] && break 2
+        umount /boot
+    done
+    i=$((i + 1))
+    sleep 0.25
+done
+[ -e /boot/roona.id ] || say "rooNAA: no card found, settings cannot be saved"
+
+for g in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do
+    [ -e "$g" ] && echo performance > "$g"
+done
+echo 8388608 > /proc/sys/net/core/rmem_max
+echo -1 > /proc/sys/kernel/sched_rt_runtime_us
+hostname rooNAA
+ip link set lo up
+ip addr add 127.0.0.1/8 dev lo 2>/dev/null
+
+/etc/network &
+
+screen() {
+    while :; do
+        a=$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)
+        [ -n "$a" ] || a=$(ip -4 -o addr show scope link dev eth0 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)
+        if [ "$a" != "$shown" ]; then
+            printf '\033[2J\033[H\n\n  rooNAA\n\n  %s\n' "${a:+http://$a}" > /dev/tty1 2>/dev/null
+            [ -n "$a" ] && echo "rooNAA: http://$a" > /dev/kmsg
+            shown=$a
+        fi
+        sleep 3
+    done
+}
+screen &
+
+# The network card may take a moment to appear, and the program needs its address
+i=0
+while [ ! -e /sys/class/net/eth0 ] && [ $i -lt 40 ]; do sleep 0.25; i=$((i + 1)); done
+
+export ROONA_DEVICE=1 ROONA_DATA=/boot
+failures=0
+while :; do
+    program=/bin/roona
+    # An update from the web page, unless it keeps failing
+    if [ -s /boot/roona.bin ] && [ $failures -lt 3 ]; then
+        cp /boot/roona.bin /run/roona && chmod 755 /run/roona && program=/run/roona
+    fi
+    began=$(cut -d. -f1 /proc/uptime)
+    $program 2> /dev/kmsg
+    now=$(cut -d. -f1 /proc/uptime)
+    if [ $((now - began)) -lt 20 ]; then failures=$((failures + 1)); fi
+    say "rooNAA: the program stopped, starting it again"
+    sleep 1
+done

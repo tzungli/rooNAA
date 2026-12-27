@@ -1,0 +1,27 @@
+#!/bin/sh
+# Fixed address if one was set and its router answers, otherwise DHCP. Without a DHCP server, as with
+# a cable straight to the computer, a link-local address.
+i=0
+while [ ! -e /sys/class/net/eth0 ] && [ $i -lt 40 ]; do sleep 0.25; i=$((i + 1)); done
+ip link set eth0 up
+while [ "$(cat /sys/class/net/eth0/carrier 2>/dev/null)" != 1 ]; do sleep 0.5; done
+
+if [ -r /boot/network.conf ]; then
+    ADDRESS=$(sed -n 's/^ADDRESS=\([0-9.]*\)$/\1/p' /boot/network.conf)
+    PREFIX=$(sed -n 's/^PREFIX=\([0-9]*\)$/\1/p' /boot/network.conf)
+    GATEWAY=$(sed -n 's/^GATEWAY=\([0-9.]*\)$/\1/p' /boot/network.conf)
+    if ip addr add "$ADDRESS/$PREFIX" broadcast + dev eth0; then
+        n=0
+        while [ $n -lt 15 ]; do
+            if arping -q -c 1 -w 1 -I eth0 "$GATEWAY"; then
+                ip route add default via "$GATEWAY"
+                echo "rooNAA: fixed address $ADDRESS" > /dev/kmsg
+                exit
+            fi
+            n=$((n + 1))
+        done
+        echo "rooNAA: the router $GATEWAY does not answer, using DHCP" > /dev/kmsg
+        ip addr flush dev eth0
+    fi
+fi
+exec udhcpc -f -i eth0 -s /etc/dhcp -t 4 -T 2 -A 10 -x hostname:rooNAA > /dev/null 2>&1

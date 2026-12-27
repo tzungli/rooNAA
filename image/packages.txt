@@ -1,0 +1,4 @@
+84d743b4542fb80c7ebdd5581d0ee0c8592b54e3039e136f3efc0403745eed40 pool/main/l/linux-raspi/linux-image-7.0.0-1024-raspi-realtime_7.0.0-1024.24_arm64.deb
+53b0a7ef13a361ec885f529a4cbabf0cc9da6d3195419216a74ada97f1088896 pool/main/l/linux-raspi/linux-modules-7.0.0-1024-raspi-realtime_7.0.0-1024.24_arm64.deb
+b72672cd8c6ba0a05662e327c29c44eaced814065df6bce4d0099da891621025 pool/restricted/l/linux-firmware-raspi/linux-firmware-raspi_14-0ubuntu1.1_arm64.deb
+fcf50794faf920455895d7ef103d1c54b9ebf7f18d2e52982dbf3903b7769592 pool/main/b/busybox/busybox-static_1.37.0-7ubuntu1_arm64.deb
