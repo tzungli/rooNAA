@@ -152,6 +152,13 @@ fn parse_settings(text: &str) -> Settings {
             if s.name == "rooNA" {
                 s.name = Settings::default().name;
             }
+            // One-time seamless migration: upgrade the old -4.0 dB default headroom to -3.0 dB
+            if !s.headroom_default_v3 {
+                if (s.upsampling.headroom_db - (-4.0)).abs() < 1e-4 {
+                    s.upsampling.headroom_db = -3.0;
+                }
+                s.headroom_default_v3 = true;
+            }
             s
         }
         Err(e) => {

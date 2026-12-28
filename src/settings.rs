@@ -222,7 +222,7 @@ pub struct Upsampling {
 
 impl Default for Upsampling {
     fn default() -> Self {
-        Self { mode: Mode::Off, pcm: 8, dsd: 256, family: Family::Own, filter: Filter::PreciseLinear, modulator: Kind::Sdm7, headroom_db: -4.0 }
+        Self { mode: Mode::Off, pcm: 8, dsd: 256, family: Family::Own, filter: Filter::PreciseLinear, modulator: Kind::Sdm7, headroom_db: -3.0 }
     }
 }
 
@@ -283,6 +283,9 @@ pub struct Settings {
     pub network: Network,
     pub wifi: WifiSettings,
     pub update: UpdateMode,
+    /// One-time migration flag: upgrades the old -4.0 dB default headroom to -3.0 dB once.
+    #[serde(default)]
+    pub headroom_default_v3: bool,
 }
 
 impl Default for Settings {
@@ -304,6 +307,7 @@ impl Default for Settings {
             network: Network::default(),
             wifi: WifiSettings::default(),
             update: UpdateMode::Notify,
+            headroom_default_v3: true,
         }
     }
 }

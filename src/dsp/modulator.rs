@@ -99,12 +99,12 @@ fn fma(a: f64, b: f64, c: f64) -> f64 {
     if cfg!(target_arch = "aarch64") { b.mul_add(c, a) } else { a + b * c }
 }
 
-/// Leaves up to 0.65 alone and bends what is above, so that it stays below 0.715, where the
-/// modulators are still stable. With the usual headroom of 4 dB nothing gets there.
+/// Leaves up to 0.72 (-2.85 dBFS) alone and bends what is above, so that it stays below 0.78,
+/// where the modulators are still stable. With the usual headroom of -3 dB nothing gets there.
 #[inline(always)]
 fn soft_knee(x: f64) -> f64 {
-    let over = x.abs() - 0.65;
-    if over <= 0.0 { x } else { (0.65 + 0.065 * over / (0.065 + over)).copysign(x) }
+    let over = x.abs() - 0.72;
+    if over <= 0.0 { x } else { (0.72 + 0.06 * over / (0.06 + over)).copysign(x) }
 }
 
 /// Noise, high-passed so that little of it is audible: a number of 8 bits, less the one before. Their
@@ -838,6 +838,95 @@ mod tests {
             let tail = &out[out.len() / 2..];
             let worst = tail.chunks_exact(32).map(|w| (w.iter().map(|w| w.count_ones()).sum::<u32>() as f64 / 512.0 - 1.0).abs()).fold(0.0, f64::max);
             assert!(worst < 0.02, "{kind:?}: {worst}");
+        }
+    }
+
+    #[test]
+    fn minus_3_dbfs_is_transparent_and_clean() {
+        use rustfft::{num_complex::Complex, FftPlanner};
+        use std::f64::consts::PI;
+
+        let src_rate = 44_100.0 * 32.0; // 1.4112 MHz Stage-1B input
+        let bh_sin12 = |n: usize| -> Vec<f64> {
+            (0..n)
+                .map(|i| {
+                    let s = (PI * i as f64 / n as f64).sin();
+                    let s2 = s * s;
+                    let s4 = s2 * s2;
+                    s4 * s4 * s4
+                })
+                .collect()
+        };
+
+        for (amp, label) in [(0.501187_f64, "-6 dBFS"), (0.707946_f64, "-3 dBFS")] {
+            eprintln!("\n=== rooNAA Modulators @ 1 kHz {label} ===");
+            for &(mult, fft_n) in &[(64u32, 131_072usize), (128, 262_144), (256, 262_144), (512, 524_288)] {
+                let dsd_rate = 44_100.0 * mult as f64;
+                let width = (mult / 32) as usize;
+                let skip_bits = 65_536usize;
+                let total_bits = skip_bits + fft_n;
+                let total_in = total_bits / width;
+                let sig_bin = ((1000.0 * fft_n as f64) / dsd_rate).round().max(1.0) as usize;
+                let freq = sig_bin as f64 * dsd_rate / fft_n as f64;
+                let x: Vec<f64> = (0..total_in)
+                    .map(|i| amp * (2.0 * PI * freq * i as f64 / src_rate).sin())
+                    .collect();
+                let win = bh_sin12(fft_n);
+                let mut planner = FftPlanner::<f64>::new();
+                let fft = planner.plan_fft_forward(fft_n);
+                let df = dsd_rate / fft_n as f64;
+                let b_20 = (20.0 / df).ceil() as usize;
+                let b_20k = ((20_000.0 / df).floor() as usize).min(fft_n / 2 - 1);
+                let b_50k = ((50_000.0 / df).floor() as usize).min(fft_n / 2 - 1);
+
+                eprintln!("--- DSD{mult} ({dsd_rate:.0} Hz) ---");
+                for kind in Kind::ALL {
+                    let mut m = Modulator::new(kind, mult, 1);
+                    let mut words = Vec::with_capacity(total_bits / 32);
+                    m.run(&x, width, &mut words);
+                    let mut buf: Vec<Complex<f64>> = (0..fft_n)
+                        .map(|i| {
+                            let idx = skip_bits + i;
+                            let w = words[idx >> 5];
+                            let bit = (w >> (31 - (idx & 31))) & 1;
+                            Complex::new((if bit == 1 { 1.0 } else { -1.0 }) * win[i], 0.0)
+                        })
+                        .collect();
+                    fft.process(&mut buf);
+
+                    let (mut sig_p, mut harm_p, mut n20_p, mut n20_50_p) = (0.0, 0.0, 0.0, 0.0);
+                    for b in b_20..=b_50k {
+                        let p = buf[b].norm_sqr();
+                        if (b as isize - sig_bin as isize).abs() <= 7 {
+                            sig_p += p;
+                            continue;
+                        }
+                        if b <= b_20k {
+                            let mut is_h = false;
+                            for h in 2..=19 {
+                                let hb = h * sig_bin;
+                                if hb <= b_20k && (b as isize - hb as isize).abs() <= 4 {
+                                    harm_p += p;
+                                    is_h = true;
+                                    break;
+                                }
+                            }
+                            if !is_h {
+                                n20_p += p;
+                            }
+                        } else {
+                            n20_50_p += p;
+                        }
+                    }
+                    let snr20 = 10.0 * (sig_p / n20_p.max(1e-35)).log10();
+                    let thd = 10.0 * (harm_p / sig_p.max(1e-35)).max(1e-35).log10();
+                    let snr50 = 10.0 * (sig_p / (n20_p + n20_50_p).max(1e-35)).log10();
+                    let n20_50 = 10.0 * (n20_50_p / sig_p.max(1e-35)).max(1e-35).log10();
+                    eprintln!("  {kind:<6?} | 0-20k SNR: {snr20:>7.2} dB | THD: {thd:>8.2} dB | 0-50k SNR: {snr50:>7.2} dB | 20-50k: {n20_50:>8.2} dB");
+                    assert!(snr20 > 115.0, "{kind:?} DSD{mult} {label}: SNR {snr20:.2} dB");
+                    assert!(thd < -120.0, "{kind:?} DSD{mult} {label}: THD {thd:.2} dB");
+                }
+            }
         }
     }
 }
