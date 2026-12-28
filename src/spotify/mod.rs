@@ -245,7 +245,7 @@ impl App {
             "state": s.state, "detail": s.detail, "version": s.version, "program": s.info, "days_left": s.info.and_then(|i| i.days_left()),
             "key": s.has_key, "logged_in": s.remote.logged_in, "active": s.remote.active, "volume": s.remote.volume,
             "link": link_of(&s.remote.item), "error": *locked(&self.spotify.sink.failure), "hidden": s.hidden,
-            "tier": if s.remote.status == "playing" { s.remote.tier.as_str() } else { "" },
+            "tier": if matches!(s.remote.status.as_str(), "playing" | "paused" | "buffering") { s.remote.tier.as_str() } else { "" }, "bits": s.remote.bits,
         })
     }
 

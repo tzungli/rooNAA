@@ -42,14 +42,16 @@ pub struct Media {
     /// As announced, in seconds.
     pub duration: Option<f64>,
     pub cover: Option<String>,
+    /// rooPlayer asked for it. Its audio is finished and only has to get to the DAC.
+    pub rooplayer: bool,
 }
 
 impl Media {
-    pub fn new(uri: String, metadata: String) -> Self {
+    pub fn new(uri: String, metadata: String, rooplayer: bool) -> Self {
         let get = |n: &str| xml::text(&metadata, n).unwrap_or_default();
         let duration = xml::attribute(&metadata, "res", "duration").and_then(|d| upnp::parse_time(&d)).filter(|d| *d > 0.0);
         let artist = Some(get("artist")).filter(|a| !a.is_empty()).unwrap_or_else(|| get("creator"));
-        Self { title: get("title"), artist, album: get("album"), duration, cover: cover_of(&metadata), uri, metadata }
+        Self { title: get("title"), artist, album: get("album"), duration, cover: cover_of(&metadata), uri, metadata, rooplayer }
     }
 }
 
@@ -527,6 +529,7 @@ enum Outcome {
 struct Open {
     id: u32,
     format: Format,
+    rooplayer: bool,
     written: u64,
 }
 
@@ -605,7 +608,7 @@ impl Worker {
                 let i = s.info().clone();
                 (s, at, original, Format { encoding: if i.dsd { Encoding::DsdU32Be } else { Encoding::S32Le }, rate: i.rate, channels: 2 }, i.bits)
             });
-            let fits = matches!((&ready, &open), (Ok(r), Some(o)) if r.3 == o.format && self.with_stream(o.id, |s| !s.is_closed()).unwrap_or(true));
+            let fits = matches!((&ready, &open), (Ok(r), Some(o)) if r.3 == o.format && media.rooplayer == o.rooplayer && self.with_stream(o.id, |s| !s.is_closed()).unwrap_or(true));
             if let (Some(o), false) = (open.as_mut(), fits) {
                 match self.finish(o, version) {
                     Outcome::Done => {}
@@ -641,8 +644,8 @@ impl Worker {
                     }
                     let Some(again) = self.renderer() else { return Ok(()) };
                     r = again;
-                    self.install(stream, bits, &r)?;
-                    Open { id, format, written: 0 }
+                    self.install(stream, bits, media.rooplayer, &r)?;
+                    Open { id, format, rooplayer: media.rooplayer, written: 0 }
                 }
             };
             log!("DLNA: {} {} Hz {}, {} Hz to the DAC", info.codec, info.rate, if info.dsd { "DSD".into() } else { format!("{} bit", info.bits) }, format.rate);
@@ -681,10 +684,10 @@ impl Worker {
         Stream::new(id, format, rate * BUFFER_S, rate * START_MS / 1000)
     }
 
-    fn install(&self, mut stream: Stream, bits: u16, r: &Renderer) -> Result<(), Failure> {
+    fn install(&self, mut stream: Stream, bits: u16, rooplayer: bool, r: &Renderer) -> Result<(), Failure> {
         stream.paused = r.paused;
         let (gain, rate) = (self.app.dlna_gain(r), stream.format.rate);
-        self.app.begin(Origin::Dlna, stream, bits, |other_before| {
+        self.app.begin(Origin::Dlna, stream, bits, rooplayer, |other_before| {
             if other_before {
                 self.app.dlna.gain.store(gain, Ordering::Relaxed);
             }

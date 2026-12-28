@@ -43,16 +43,6 @@ impl Filter {
         matches!(self, Self::PreciseMin | Self::SmoothMin)
     }
 
-    /// How much audio after a sample must be there before it can be calculated.
-    pub fn delay_ms(self) -> u32 {
-        let block = match self.block() {
-            Some(b) => b,
-            None => 0,
-        };
-        let after = if self.minimum_phase() { 0 } else { self.half() };
-        ((after + block) * 1000).div_ceil(44_100) as u32
-    }
-
     /// Input samples that are calculated together, for the filters that are too long for sums.
     fn block(self) -> Option<usize> {
         match self {

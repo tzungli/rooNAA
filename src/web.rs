@@ -162,7 +162,7 @@ fn status(app: &App) -> Value {
         let s = &a.stream;
         let rate = s.format.frame_rate() as f64;
         let v = json!({
-            "origin": match a.from { Origin::Bridge => "bridge", Origin::Dlna => "dlna", Origin::Spotify => "spotify" },
+            "origin": match a.from { Origin::Bridge => "bridge", Origin::Dlna => "dlna", Origin::Spotify => "spotify" }, "rooplayer": a.rooplayer,
             "encoding": format!("{:?}", s.format.encoding), "dsd": s.format.encoding.is_dsd(), "rate": s.format.rate, "bits": a.bits,
             "state": format!("{:?}", s.state()).to_lowercase(), "position_s": s.played as f64 / rate,
             "buffer_ms": s.buffered() as f64 * 1000.0 / rate, "underruns": s.underruns,
@@ -180,7 +180,7 @@ fn status(app: &App) -> Value {
     let sender = app.sender().map(|(name, ip)| json!({ "name": name, "ip": ip }));
     json!({
         "version": crate::VERSION, "model": app.model, "uptime_s": now_us() / 1_000_000, "temperature": system::temperature(),
-        "mac": mac, "network": card, "speed": speed, "max_mtu": app.link().max_mtu, "wifi": app.wifi.status(), "wifi_active": app.wifi.active(), "wifi_key": !locked(&app.settings).wifi.key.is_empty(),
+        "mac": mac, "network": card, "speed": speed, "max_mtu": app.link().max_mtu, "buffer_now_ms": locked(&app.settings).buffer_ms(app.link()), "wifi": app.wifi.status(), "wifi_active": app.wifi.active(), "wifi_key": !locked(&app.settings).wifi.key.is_empty(),
         "device": dev, "caps": app.caps().map(|c| c.1),
         "cards": audio::list_cards().iter().map(|c| json!({ "name": c.2, "usb_id": c.3 })).collect::<Vec<_>>(),
         "gain": app.gain.load(Ordering::Relaxed), "playing": *locked(&app.playing), "stream": stream, "intervals": intervals.and_then(net::summarize), "sender": sender,
@@ -203,8 +203,15 @@ fn merge(old: &mut Value, new: Value) {
     }
 }
 
-fn change_settings(app: &Arc<App>, body: &[u8]) -> Result<Value, String> {
-    let change: Value = serde_json::from_slice(body).map_err(|e| e.to_string())?;
+fn read_settings(app: &Arc<App>, body: &[u8]) -> Result<Value, String> {
+    change_settings(app, serde_json::from_slice(body).map_err(|e| e.to_string())?)
+}
+
+pub fn change_settings(app: &Arc<App>, mut change: Value) -> Result<Value, String> {
+    // Whoever sets a length wants that one, also if it is the same number as before
+    if change["transport"]["buffer_ms"].is_number() {
+        change["transport"]["buffer_grown_ms"] = json!(0);
+    }
     let old = locked(&app.settings).clone();
     let mut all = serde_json::to_value(&old).map_err(|e| e.to_string())?;
     merge(&mut all, change);
@@ -212,7 +219,7 @@ fn change_settings(app: &Arc<App>, body: &[u8]) -> Result<Value, String> {
     if new != old {
         system::save_settings(&new).map_err(|e| format!("card: {e}"))?;
         *locked(&app.settings) = new.clone();
-        if new.for_sender(app.link()) != old.for_sender(app.link()) {
+        if new.transport != old.transport || new.for_sender(app.link()) != old.for_sender(app.link()) {
             app.transport_changed();
         }
         if new.device != old.device {
@@ -257,7 +264,7 @@ fn choose_wifi(app: &Arc<App>, body: &[u8]) -> Result<Value, String> {
         64 if password.bytes().all(|b| b.is_ascii_hexdigit()) => password.to_ascii_lowercase(),
         _ => return Err("password".into()),
     };
-    let r = change_settings(app, json!({ "wifi": { "ssid": ssid, "key": key } }).to_string().as_bytes());
+    let r = change_settings(app, json!({ "wifi": { "ssid": ssid, "key": key } }));
     // Also with the same password: the person wants to know if it works
     app.wifi.changed();
     r
@@ -282,14 +289,14 @@ fn act(app: &Arc<App>, path: &str, body: &[u8]) -> Option<Result<Value, String>>
         restart(false)
     };
     Some(match path {
-        "/api/settings" => change_settings(app, body),
+        "/api/settings" => read_settings(app, body),
         "/api/defaults" => {
             let old = locked(&app.settings).clone();
             let all = Settings { network: old.network, wifi: old.wifi, ..Settings::default() };
-            serde_json::to_vec(&all).map_err(|e| e.to_string()).and_then(|b| change_settings(app, &b))
+            serde_json::to_value(&all).map_err(|e| e.to_string()).and_then(|v| change_settings(app, v))
         }
         "/api/wifi" => choose_wifi(app, body),
-        "/api/wifi/forget" => change_settings(app, br#"{"wifi":{"ssid":"","key":""}}"#),
+        "/api/wifi/forget" => change_settings(app, json!({ "wifi": { "ssid": "", "key": "" } })),
         "/api/wifi/scan" => {
             app.wifi.scan();
             Ok(json!({ "ok": true }))

@@ -10,8 +10,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::audio::is_exact;
+use crate::link::Level;
 use crate::remote::Action;
-use crate::settings::{Link, Transport};
+use crate::settings::Link;
 use crate::stream::{Encoding, Format, Stream};
 use crate::{locked, log, Active, App, Origin};
 
@@ -56,6 +57,8 @@ enum Request {
     NowPlaying(crate::now::Announcement),
     /// What the sender would do now if it was asked with `control`. There is no answer.
     Controls { actions: Vec<Value> },
+    /// The person changed the buffer in the sender. The new `transport` is the answer.
+    SetBuffer { ms: Option<u32>, auto: Option<bool>, max_ms: Option<u32> },
     Ping {},
 }
 
@@ -124,14 +127,17 @@ impl App {
         Link { max_mtu: if wifi { self.max_mtu.min(1500) } else { self.max_mtu }, wifi }
     }
 
-    pub fn transport(&self) -> Transport {
-        let link = self.link();
-        locked(&self.settings).for_sender(link)
+    /// The settings with what they came from, so that the sender can show and change it.
+    fn transport_message(&self) -> Value {
+        let (link, s) = (self.link(), locked(&self.settings).clone());
+        let mut t = serde_json::to_value(s.for_sender(link)).unwrap_or_default();
+        t["buffer_set_ms"] = json!(s.transport.buffer_ms);
+        t["buffer_now_ms"] = json!(s.buffer_ms(link));
+        t
     }
 
     pub fn transport_changed(&self) {
-        let t = self.transport();
-        self.tell(&json!({ "op": "transport", "transport": t }));
+        self.tell(&json!({ "op": "transport", "transport": self.transport_message() }));
         if let Some(a) = locked(&self.stream).as_mut() {
             a.net.forget_intervals();
         }
@@ -154,14 +160,20 @@ impl App {
         let encoding = Encoding::parse(&o.encoding).ok_or("encoding")?;
         let format = Format { encoding, rate: o.rate, channels: o.channels };
         let bits = if encoding.is_dsd() { 1 } else if o.bits == 0 { encoding.sample_bytes() as u16 * 8 } else { o.bits };
-        let (plan, upsampling) = self.choose(Origin::Bridge, &format, bits, Some(o.buffer_ms))?;
+        let (plan, upsampling) = self.choose(Origin::Bridge, true, &format, bits)?;
         let exact = upsampling.is_none() && is_exact(&plan, bits);
         let rate = format.frame_rate() as u64;
-        // Room for a sender that sends somewhat too much
-        let cap = (rate * (o.buffer_ms.clamp(50, 10_000) as u64 * 2 + 500) / 1000).min(MAX_BUFFER_BYTES / format.frame_bytes() as u64);
+        let (wanted, most) = {
+            let link = self.link();
+            let s = locked(&self.settings);
+            (s.for_sender(link).buffer_ms, if s.transport.buffer_auto { (s.transport.buffer_max_ms + s.usb_buffer_ms) as u64 } else { 0 })
+        };
+        // Room for a sender that sends somewhat too much, and for a buffer that grows
+        let cap = (rate * (o.buffer_ms.clamp(50, 10_000) as u64 * 2 + 500).max(most * 3 / 2) / 1000).min(MAX_BUFFER_BYTES / format.frame_bytes() as u64);
         let stream = Stream::new(o.stream, format, cap, rate * o.start_ms as u64 / 1000);
         let active = Active {
             from: Origin::Bridge,
+            rooplayer: true,
             stream,
             plan,
             upsampling,
@@ -173,6 +185,7 @@ impl App {
             net: Default::default(),
             silence: 0,
             reported_end: false,
+            level: Level::of(o.buffer_ms > 0 && o.buffer_ms < wanted),
             songs: Default::default(),
         };
         self.replace_stream(&mut locked(&self.stream), Some(active));
@@ -267,10 +280,9 @@ fn greet(app: &App, socket: &TcpStream, peer: IpAddr, connection: u64, r: Reques
     log!("sender {name} ({peer}) {}", if resumed { "is back" } else { "connected" });
     *session = Some(Session { token, connection, name, peer, socket: socket.try_clone().ok(), lost_at: None, actions });
     drop(session);
-    let transport = app.transport();
     let welcome = json!({
         "op": "welcome", "version": crate::wire::VERSION, "session": format!("{token:016x}"), "resumed": resumed,
-        "receiver": crate::net::describe(app), "transport": transport,
+        "receiver": crate::net::describe(app), "transport": app.transport_message(),
     });
     Ok((token, welcome))
 }
@@ -343,7 +355,18 @@ fn talk(app: &Arc<App>, socket: TcpStream, peer: IpAddr, connection: u64) -> std
                     }
                     None
                 }
-                Request::Ping {} => Some(json!({ "op": "pong" })),
+                Request::SetBuffer { ms, auto, max_ms } => {
+                    let all = [("buffer_ms", json!(ms)), ("buffer_auto", json!(auto)), ("buffer_max_ms", json!(max_ms))];
+                    let given: serde_json::Map<_, _> = all.into_iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.to_string(), v)).collect();
+                    match crate::web::change_settings(app, json!({ "transport": given })) {
+                        Ok(_) => None,
+                        Err(e) => Some(json!({ "op": "error", "code": "request", "detail": e })),
+                    }
+                }
+                Request::Ping {} => {
+                    let (lost, resent) = locked(&app.stream).as_ref().filter(|a| a.from == Origin::Bridge).map_or((0, 0), |a| (a.net.lost, a.net.resent));
+                    Some(json!({ "op": "pong", "link": app.link_quality(), "lost": lost, "resent": resent }))
+                }
                 Request::Hello { .. } => Some(json!({ "op": "error", "code": "request" })),
             },
         };

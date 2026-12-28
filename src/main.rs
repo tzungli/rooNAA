@@ -6,6 +6,7 @@ mod control;
 mod dlna;
 mod dsp;
 mod https;
+mod link;
 mod mdns;
 mod net;
 mod network;
@@ -80,6 +81,8 @@ pub enum Origin {
 /// An open stream and everything that belongs to it.
 pub struct Active {
     pub from: Origin,
+    /// The source is rooPlayer, over Roo Bridge or as a DLNA app.
+    pub rooplayer: bool,
     pub stream: stream::Stream,
     pub plan: audio::Plan,
     /// `None` if the samples go to the DAC as they are.
@@ -96,6 +99,7 @@ pub struct Active {
     /// Silent frames written since the last frame of audio.
     pub silence: u64,
     pub reported_end: bool,
+    pub level: link::Level,
     /// Told by rooPlayer, in the order of their places in the stream.
     pub songs: VecDeque<now::Placed>,
 }
@@ -153,8 +157,8 @@ impl App {
 
     /// Gives the DAC to a stream that this device fills itself, unless rooPlayer is playing. `ready` is
     /// called just before, with `true` if something else had the DAC.
-    pub fn begin(self: &Arc<Self>, from: Origin, stream: stream::Stream, bits: u16, ready: impl FnOnce(bool)) -> Result<(), &'static str> {
-        let (plan, upsampling) = self.choose(from, &stream.format, 32, None)?;
+    pub fn begin(self: &Arc<Self>, from: Origin, stream: stream::Stream, bits: u16, rooplayer: bool, ready: impl FnOnce(bool)) -> Result<(), &'static str> {
+        let (plan, upsampling) = self.choose(from, rooplayer, &stream.format, 32)?;
         let mut now = locked(&self.stream);
         if now.as_ref().is_some_and(Active::is_bridge_playing) {
             return Err("busy");
@@ -166,6 +170,7 @@ impl App {
         ready(now.as_ref().is_none_or(|a| a.from != from));
         let new = Active {
             from,
+            rooplayer,
             stream,
             plan,
             upsampling,
@@ -177,6 +182,7 @@ impl App {
             net: Default::default(),
             silence: 0,
             reported_end: false,
+            level: Default::default(),
             songs: Default::default(),
         };
         self.replace_stream(&mut now, Some(new));

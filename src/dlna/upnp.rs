@@ -270,7 +270,9 @@ pub fn answer(app: &Arc<App>, method: &str, path: &str, header: impl Fn(&str) ->
             let (Some(name), Some(action)) = (path.strip_prefix("control/").filter(|n| service(n).is_some()), header("soapaction")) else { return missing() };
             let action = action.trim_matches('"').rsplit('#').next().unwrap_or("").to_string();
             let body = String::from_utf8_lossy(body);
-            match command(app, name, &action, &body, peer) {
+            // Every version of rooPlayer says so with each command
+            let rooplayer = header("user-agent").is_some_and(|a| a.starts_with("rooPlayer/"));
+            match command(app, name, &action, &body, peer, rooplayer) {
                 Ok(values) => {
                     let values: String = values.iter().map(|(k, v)| format!("<{k}>{}</{k}>", escape(v))).collect();
                     let kind = service_type(name);
@@ -309,14 +311,14 @@ fn possible(s: &Snapshot) -> String {
 
 type Values = Vec<(&'static str, String)>;
 
-fn command(app: &Arc<App>, service: &str, action: &str, body: &str, peer: IpAddr) -> Result<Values, Refusal> {
+fn command(app: &Arc<App>, service: &str, action: &str, body: &str, peer: IpAddr, rooplayer: bool) -> Result<Values, Refusal> {
     const MISSING: Refusal = (402, "Invalid Args");
     let get = |n: &str| text(body, n);
     if service != "ConnectionManager" && get("InstanceID").is_some_and(|i| i.trim() != "0") {
         return Err((718, "Invalid InstanceID"));
     }
     let done = |r: Result<(), Refusal>| r.map(|_| Vec::new());
-    let media = |uri: &str, data: &str| -> Result<Media, Refusal> { Ok(Media::new(get(uri).ok_or(MISSING)?, get(data).unwrap_or_default())) };
+    let media = |uri: &str, data: &str| -> Result<Media, Refusal> { Ok(Media::new(get(uri).ok_or(MISSING)?, get(data).unwrap_or_default(), rooplayer)) };
     let s = app.dlna_snapshot();
     let current = s.current.clone().unwrap_or_default();
     match (service, action) {

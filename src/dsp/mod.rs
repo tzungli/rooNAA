@@ -1,6 +1,7 @@
 //! Upsampling on this device: PCM of 44.1 to 96 kHz becomes PCM of up to 384 kHz or DSD of up to
 //! DSD512. It sits between the stream and the thread that feeds the DAC. While it is switched off, and
-//! for every other format, nothing here runs and the samples go on untouched.
+//! for every other format, nothing here runs and the samples go on untouched. The same holds for all
+//! that comes from rooPlayer, which does its own processing.
 
 pub mod filter;
 mod cut;
@@ -21,14 +22,12 @@ use self::filter::{Filter, Second, Upsampler};
 use self::modulator::{Kind, Modulator};
 use crate::alsa::SampleFormat;
 use crate::audio::{Device, Plan};
-use crate::settings::{Family, Mode, Settings, Upsampling};
+use crate::settings::{Family, Mode, Settings};
 use crate::stream::{Encoding, Fade, Format, Stream};
 use crate::{locked, log, App, Origin};
 
 /// Finished audio that is kept ready for the DAC, and how much of it there must be to begin.
 const READY_MS: u64 = 250;
-/// A live source is only a little ahead, so less must do.
-const READY_LIVE_MS: u64 = 60;
 /// The end of the audio is only completed when this little is left, because more may still follow.
 const LAST_MS: u64 = 120;
 const BLOCK_MS: u32 = 10;
@@ -98,12 +97,6 @@ pub fn target(settings: &Settings, device: &Device, speeds: Option<&speed::Repor
         .into_iter()
         .filter(|m| *m <= u.dsd && speeds.is_none_or(|s| s.fits(u.modulator, *m)))
         .find_map(|m| families.iter().find_map(|f| make(Encoding::DsdU32Be, f * m, BEFORE_SECOND / times, base != *f)))
-}
-
-/// How much later the sender's audio is heard because of the upsampling. It has to be there on top of
-/// the buffer that was set.
-pub fn delay_ms(u: &Upsampling) -> u32 {
-    if u.mode == Mode::Off { 0 } else { READY_MS as u32 + BLOCK_MS + u.filter.delay_ms() }
 }
 
 /// PCM that is quantized with dither where the DAC takes less than 32 bits.
@@ -313,7 +306,6 @@ pub struct Converter {
     source: Format,
     /// Where in the stream this began.
     origin: AtomicU64,
-    ready_ms: u64,
     ready: Mutex<Ready>,
     stop: AtomicBool,
     load: AtomicU32,
@@ -324,14 +316,13 @@ pub struct Converter {
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
 impl Converter {
-    fn new(target: Target, source: Format, ready_ms: u64) -> Self {
+    fn new(target: Target, source: Format) -> Self {
         let bytes = VecDeque::with_capacity((target.format.frame_rate() as u64 * (READY_MS + 150) / 1000) as usize * 8);
         Self {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             target,
             source,
             origin: AtomicU64::new(0),
-            ready_ms,
             ready: Mutex::new(Ready { bytes, taken: 0, complete: false, fade: Fade::new(&target.format), cut: Default::default() }),
             stop: AtomicBool::new(false),
             load: AtomicU32::new(0),
@@ -364,7 +355,7 @@ impl Converter {
         let mut r = locked(&self.ready);
         let there = r.bytes.len() / FRAME;
         let before = r.taken;
-        let begin = there as u64 >= self.frames(self.ready_ms * 3 / 5) || r.complete;
+        let begin = there as u64 >= self.frames(READY_MS * 3 / 5) || r.complete;
         let mut n = 0;
         let paused = stream.paused;
         if stream.may_play(begin) || paused && stream.is_sounding() {
@@ -421,27 +412,22 @@ impl Drop for Handle {
 }
 
 impl App {
-    /// What becomes of a source: how the DAC gets it, and the upsampling if there is any. `held_ms` is
-    /// how much audio the sender keeps here at most.
-    pub fn choose(self: &Arc<Self>, from: Origin, source: &Format, bits: u16, held_ms: Option<u32>) -> Result<(Plan, Option<Handle>), &'static str> {
+    /// What becomes of a source: how the DAC gets it, and the upsampling if there is any. For
+    /// rooPlayer this device is only an output, no matter how the audio gets here.
+    pub fn choose(self: &Arc<Self>, from: Origin, rooplayer: bool, source: &Format, bits: u16) -> Result<(Plan, Option<Handle>), &'static str> {
         let settings = locked(&self.settings).clone();
         let device = locked(&self.device).clone().ok_or("no_device")?;
-        // Spotify has its own switch
-        let wanted = from != Origin::Spotify || settings.spotify.upsampling;
+        let wanted = !rooplayer && match from {
+            Origin::Bridge => false,
+            Origin::Dlna => true,
+            // It has its own switch
+            Origin::Spotify => settings.spotify.upsampling,
+        };
         let chosen = if wanted { target(&settings, &device, locked(&self.speeds).as_ref(), source) } else { None };
-        let Some((mut target, plan)) = chosen else {
+        let Some((target, plan)) = chosen else {
             return Ok((device.plan(source, bits, settings.dsd).ok_or("format")?, None));
         };
-        let mut ready_ms = READY_MS;
-        let spare = held_ms.map_or(u32::MAX, |h| h.saturating_sub(settings.usb_buffer_ms));
-        if spare < delay_ms(&settings.upsampling) {
-            // A live source. A long filter would wait for audio that is never sent
-            if target.filter.delay_ms() > spare / 4 {
-                target.filter = Filter::PreciseLinear;
-            }
-            ready_ms = (spare as u64 / 2).clamp(READY_LIVE_MS, READY_MS);
-        }
-        let converter = Arc::new(Converter::new(target, *source, ready_ms));
+        let converter = Arc::new(Converter::new(target, *source));
         let (app, c) = (self.clone(), converter.clone());
         let started = std::thread::Builder::new().name("upsampling".into()).spawn(move || convert(app, c));
         if let Err(e) = started {
@@ -454,9 +440,8 @@ impl App {
 
     /// Lets changed settings count for what plays now, from the place that is heard.
     pub fn upsampling_changed(self: &Arc<Self>) {
-        let Some((from, id, source, bits)) = locked(&self.stream).as_ref().map(|a| (a.from, a.stream.id, a.stream.format, a.bits)) else { return };
-        let held = (from == Origin::Bridge).then(|| self.transport().buffer_ms);
-        let Ok((plan, upsampling)) = self.choose(from, &source, bits, held) else { return };
+        let Some((from, rooplayer, id, source, bits)) = locked(&self.stream).as_ref().map(|a| (a.from, a.rooplayer, a.stream.id, a.stream.format, a.bits)) else { return };
+        let Ok((plan, upsampling)) = self.choose(from, rooplayer, &source, bits) else { return };
         let mut s = locked(&self.stream);
         let Some(a) = s.as_mut().filter(|a| (a.from, a.stream.id) == (from, id)) else { return };
         if upsampling.is_none() && a.upsampling.is_none() {
@@ -517,7 +502,7 @@ fn convert(app: Arc<App>, c: Arc<Converter>) {
         if !serve_cut(&app, &c, &chain) || last && left == 0 {
             break;
         }
-        if last || left >= c.frames(c.ready_ms) {
+        if last || left >= c.frames(READY_MS) {
             std::thread::sleep(Duration::from_millis(3));
             continue;
         }
@@ -531,7 +516,7 @@ fn convert(app: Arc<App>, c: Arc<Converter>) {
             bytes.resize(block * c.source.frame_bytes(), 0);
             let got = a.stream.take(&mut bytes);
             // Only when nothing more came in time is this the end
-            if got == 0 && !sealed && left < c.frames(LAST_MS.min(c.ready_ms / 2)) {
+            if got == 0 && !sealed && left < c.frames(LAST_MS) {
                 sealed = a.stream.seal();
             }
             (got as usize, app.volume_of(a.from).load(Ordering::Relaxed) as f64 / FULL as f64 * level)

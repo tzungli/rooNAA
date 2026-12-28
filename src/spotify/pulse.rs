@@ -374,7 +374,7 @@ impl Voice {
         }
         stream.insert(0, &self.waiting);
         let written = (self.waiting.len() / FRAME) as u64;
-        match app.begin(Origin::Spotify, stream, 32, |_| ()) {
+        match app.begin(Origin::Spotify, stream, 32, false, |_| ()) {
             Ok(()) => {
                 (self.stream, self.written, self.underruns, self.playing) = (Some(id), written, 0, false);
                 (self.soft, self.started) = (false, false);

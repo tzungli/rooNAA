@@ -49,6 +49,11 @@ pub struct Transport {
     /// Largest IP packet.
     pub mtu: u16,
     pub buffer_ms: u32,
+    /// Longer by itself when the audio comes too irregularly, up to `buffer_max_ms`.
+    pub buffer_auto: bool,
+    pub buffer_max_ms: u32,
+    /// The length it has grown to, 0 if it has not.
+    pub buffer_grown_ms: u32,
     /// How often this device reports.
     pub info_us: u32,
     /// Additional time before the first packet of a stream.
@@ -67,6 +72,9 @@ impl Default for Transport {
             limit_us: 200,
             mtu: 1500,
             buffer_ms: 500,
+            buffer_auto: true,
+            buffer_max_ms: 2000,
+            buffer_grown_ms: 0,
             info_us: 20_000,
             start_delay_ms: 0,
             timing: Timing::Precise,
@@ -301,13 +309,17 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// How much shall be ready here, whether set, grown, or because of Wi-Fi.
+    pub fn buffer_ms(&self, link: Link) -> u32 {
+        let t = &self.transport;
+        t.buffer_ms.max(t.buffer_grown_ms).max(if link.wifi { LEAST_BUFFER_WIFI_MS } else { 0 })
+    }
+
     /// What the sender is told. It counts everything that is not heard yet, so the USB buffer comes
     /// on top of the length that was set, which is then really there against delays of the network.
-    /// The same goes for what the upsampling holds.
     pub fn for_sender(&self, link: Link) -> Transport {
-        let set = self.transport.buffer_ms.max(if link.wifi { LEAST_BUFFER_WIFI_MS } else { 0 });
         let mtu = self.transport.mtu.min(link.max_mtu);
-        Transport { mtu, buffer_ms: (set + self.usb_buffer_ms + crate::dsp::delay_ms(&self.upsampling)).min(4000), ..self.transport.clone() }
+        Transport { mtu, buffer_ms: (self.buffer_ms(link) + self.usb_buffer_ms).min(4000), ..self.transport.clone() }
     }
 
     /// Brings every value into its range. An address that cannot work is an error.
@@ -338,6 +350,11 @@ impl Settings {
         t.limit_us = t.limit_us.clamp(50, 10_000);
         t.mtu = t.mtu.clamp(576, if self.network.jumbo { 9000 } else { 1500 });
         t.buffer_ms = t.buffer_ms.clamp(50, 4000);
+        t.buffer_max_ms = t.buffer_max_ms.clamp(100, 4000);
+        t.buffer_grown_ms = t.buffer_grown_ms.min(t.buffer_max_ms);
+        if !t.buffer_auto || t.buffer_grown_ms <= t.buffer_ms {
+            t.buffer_grown_ms = 0;
+        }
         t.info_us = t.info_us.clamp(2000, 500_000);
         t.start_delay_ms = t.start_delay_ms.min(5000);
         t.sender_cpu = t.sender_cpu.clamp(-1, 255);
@@ -382,6 +399,12 @@ mod tests {
         assert_eq!((t(9000, false).mtu, t(9000, false).buffer_ms), (9000, 600));
         assert_eq!(t(1500, false).mtu, 1500);
         assert_eq!((t(1500, true).mtu, t(1500, true).buffer_ms), (1500, 2100));
+        let grown = |auto, grown| {
+            let mut s = Settings::default();
+            (s.transport.buffer_auto, s.transport.buffer_grown_ms) = (auto, grown);
+            s.checked().unwrap().for_sender(Link { max_mtu: 1500, wifi: false }).buffer_ms
+        };
+        assert_eq!([grown(true, 1000), grown(false, 1000), grown(true, 400), grown(true, 9000)], [1100, 600, 600, 2100]);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Roo Bridge 協定，第 1 版
 
-狀態：草稿。內容與 rooNAA 0.3.0 的實作一致。正式規格書會在實機測試後定稿，在那之前仍可能修改。
+狀態：草稿。內容與 rooNAA 0.6.4 一致。正式規格書會在實機測試後定稿，在那之前仍可能修改。
 
 傳送端（例如 rooPlayer）解碼、做完所有處理，再把取樣送給接收端（例如 rooNAA）。接收端把取樣原封不動交給 DAC。DAC 的時脈決定播放速度，傳送端跟著接收端回報的位置調整送出速度，雙方都不重新取樣。
 
@@ -72,7 +72,7 @@ CRC 之後若還有位元組，一律忽略。CRC、版本或開頭不符的封�
 {"id":"MAC 位址","name":"rooNAA","model":"rooNAA","software":"0.3.0","hardware":"Raspberry Pi 4 Model B Rev 1.5",
  "versions":[1],"encodings":["s16le","s24le3","s32le","dsd_u32be"],"channels":[2],
  "dac":"DAC 名稱或 null","caps":{"pcm_rates":[44100],"pcm_bits":32,"dsd_native":[22579200],"dsd_dop":[2822400]},
- "max_mtu":1500,"busy":null,"features":["resend","resume","live_transport","gain","now_playing","controls"]}
+ "max_mtu":1500,"busy":null,"features":["resend","resume","live_transport","gain","now_playing","controls","buffer","link"]}
 ```
 
 不認識的欄位必須忽略。
@@ -104,11 +104,13 @@ DAC 需要的位元順序或 DoP 由接收端轉換。
 | `{"op":"close","stream":1}` | 無 |
 | `{"op":"now_playing","stream":1,…}`（見 6.1） | 無 |
 | `{"op":"controls","actions":[…]}`（見 6.2） | 無 |
-| `{"op":"ping"}` | `{"op":"pong"}` |
+| `{"op":"set_buffer","ms":500,"auto":true,"max_ms":2000}`（見 6.3） | `transport` 訊息 |
+| `{"op":"ping"}` | `{"op":"pong","link":{…},"lost":0,"resent":0}`（見 6.4） |
 
-- 接收端可以把 44.1、48、88.2 與 96 kHz 的 PCM 升頻後再交給 DAC（由接收端的設定決定，預設關閉）。這時 `device_format`、`device_rate` 是升頻後的格式，`exact` 為 `false`；位置與音框數一律以傳送端的取樣率計算，傳送端不需要改變做法。接收端建議的 `buffer_ms` 已包含升頻需要的時間。
+- 接收端對這個協定送來的音訊只負責輸出，不升頻，也不改變取樣率。它自己的升頻設定只用於其他來源。0.6.3 以前的 rooNAA 可能把 44.1 到 96 kHz 的 PCM 升頻，這時 `device_format`、`device_rate` 是升頻後的格式，`exact` 為 `false`；位置與音框數一律以傳送端的取樣率計算。傳送端應依 `opened` 顯示 DAC 實際收到的格式。
+- `exact` 為 `true` 表示來源的每個位元都送到 DAC（音量為 65536 時）。
 - `frames` 是串流的總音框數。`null` 取消結尾，讓下一首無縫接在同一個串流後面；回答的 `ended` 為 `true` 時（結尾已播出，或升頻已經算到結尾）已經太遲，要開新的串流。
-- `gain` 是 16.16 定點數，只作用於 PCM，65536 時取樣完全不變。
+- `gain` 是 16.16 定點數，只作用於 PCM，65536 時取樣完全不變。音量應由傳送端在送出前調整，接收端才能原樣輸出；`gain` 是為 2026-12-28 以前的 rooPlayer 保留的，不送時就是 65536。DSD 只能靜音。
 - `capacity` 是接收端最多能放的音框數。
 - 新的 `open` 取代前一個串流。串流編號不得重複使用。
 - 音樂中途的 `pause`、`resume`、`close` 與被取代，接收端會對 PCM 淡出或淡入約 10 ms，避免喀聲，不會少播任何音框。其他時候取樣原樣送出；DSD 與 DoP 不調整。
@@ -160,6 +162,28 @@ DAC 需要的位元順序或 DoP 由接收端轉換。
 - `play` 與 `pause` 不是切換：已經暫停時收到 `pause` 就不做任何事。
 - 雙方都要忽略不認識的動作。
 
+### 6.3 緩衝長度
+
+接收端的 `features` 有 `buffer` 時，會在資料太晚到時自動加長緩衝，傳送端也可以更改這些設定。
+
+- `welcome` 與 `transport` 訊息的 `transport` 另外帶有 `buffer_set_ms`（使用者設定的長度）、`buffer_now_ms`（目前要求的長度，不含 DAC 緩衝）、`buffer_auto`、`buffer_max_ms` 與 `buffer_grown_ms`（自動加長後的長度，0 表示沒有加長）。傳送端照舊只依 `buffer_ms` 控制資料量。
+- `set_buffer` 的三個欄位都可以省略。設定 `ms` 會同時取消先前的自動加長。設定存在接收端，回答是新的 `transport` 訊息。
+- rooNAA 的判斷：緩衝曾經填滿、之後在封包中斷或遺失後剩下不到三成時，長度加倍（至少是中斷時間的 1.5 倍），上限為 `buffer_max_ms`。傳送端沒有資料可送、但仍依 `info_us` 送出空封包時不算；中斷超過 5 秒也不算。`open` 的 `buffer_ms` 比接收端要求的短時（即時來源）不加長。
+- 傳送端要能在播放中跟隨變長的 `buffer_ms`，`capacity` 已預留空間。
+
+### 6.4 連線品質
+
+接收端的 `features` 有 `link` 時，`pong` 帶有接收端這一側的狀態：
+
+| 欄位 | 意義 |
+|---|---|
+| `link.wifi` | 接收端是否使用 Wi-Fi |
+| `link.speed` | 連線速率，Mbit/s，未知時為 `null` |
+| `link.signal`、`link.frequency` | Wi-Fi 訊號（dBm）與頻率（MHz），有線時為 `null` |
+| `lost`、`resent` | 目前的串流中第一次沒有送到、以及補送到達的封包數 |
+
+播放中斷次數與目前的資料量在 STATUS 裡。
+
 ## 7. 傳輸設定
 
 設定存放在接收端，傳送端必須照做。
@@ -171,7 +195,7 @@ DAC 需要的位元順序或 DoP 由接收端轉換。
 | `interval_min_us` | 100–`interval_us` | 300 | `random` 的下限 |
 | `limit_us` | 50–10000 | 200 | `auto` 的間隔不短於此，不夠時一次送多個封包 |
 | `mtu` | 576–`max_mtu` | 1500 | 最大 IP 封包。大於 1500 時先用 PROBE 確認能到達，收不到就改用較小的值。接收端的 `max_mtu` 在開啟 Jumbo Frame 時最大 9000，使用 Wi-Fi 時為 1500 |
-| `buffer_ms` | 50–4000 | 500 | 還沒播出的資料量，包含接收端 DAC 的緩衝。接收端送出的值必須已經加上 DAC 緩衝 |
+| `buffer_ms` | 50–4000 | 500 | 還沒播出的資料量，包含接收端 DAC 的緩衝。自動加長的部分也包含在內（見 6.3）。接收端送出的值必須已經加上 DAC 緩衝 |
 | `info_us` | 2000–500000 | 20000 | STATUS 週期 |
 | `start_delay_ms` | 0–5000 | 0 | 每個串流送出第一個封包前的等待 |
 | `timing` | `precise`、`light` | `precise` | 傳送端忙碌等待到準確時刻，或睡眠以省電 |

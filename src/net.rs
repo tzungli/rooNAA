@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use crate::link::Arrival;
 use crate::wire::{self, Header, Status};
 use crate::{locked, log, now_us, App, Origin};
 
@@ -25,6 +26,8 @@ pub struct NetStats {
     pub lost: u64,
     next_seq: Option<u32>,
     last: Option<Instant>,
+    /// Any packet of the stream.
+    seen: Option<Instant>,
     last_reported: Option<Instant>,
     /// Between two packets, in tenths of a microsecond.
     intervals: Vec<u32>,
@@ -45,6 +48,7 @@ pub struct Intervals {
 impl NetStats {
     fn arrived(&mut self, h: &Header, len: usize, now: Instant) {
         self.packets += 1;
+        self.seen = Some(now);
         self.bytes += len as u64;
         self.largest = self.largest.max(len + 28);
         if h.flags & wire::FLAG_RESENT != 0 {
@@ -115,7 +119,7 @@ pub fn describe(app: &App) -> serde_json::Value {
         "id": app.id, "name": name, "model": "rooNAA", "software": crate::VERSION, "hardware": app.model,
         "versions": [wire::VERSION], "encodings": ["s16le", "s24le3", "s32le", "dsd_u32be"], "channels": [2],
         "dac": dac, "caps": caps, "max_mtu": app.link().max_mtu, "busy": busy,
-        "features": ["resend", "resume", "live_transport", "gain", "now_playing", "controls"],
+        "features": ["resend", "resume", "live_transport", "gain", "now_playing", "controls", "buffer", "link"],
     })
 }
 
@@ -158,7 +162,11 @@ pub fn receive(app: Arc<App>, port: u16) {
     let mut out = Vec::with_capacity(2048);
     let mut timeout = Duration::ZERO;
     loop {
-        let info = Duration::from_micros(locked(&app.settings).transport.info_us as u64);
+        let link = app.link();
+        let (info, wanted) = {
+            let s = locked(&app.settings);
+            (Duration::from_micros(s.transport.info_us as u64), s.transport.buffer_auto.then(|| s.buffer_ms(link)))
+        };
         let wait = info.min(Duration::from_millis(100));
         if wait != timeout {
             let _ = socket.set_read_timeout(Some(wait));
@@ -185,7 +193,18 @@ pub fn receive(app: Arc<App>, port: u16) {
                     let mut guard = locked(&app.stream);
                     if let Some(a) = guard.as_mut().filter(|a| a.from == Origin::Bridge && a.stream.id == h.stream && a.peer == from.ip()) {
                         a.reply_to = Some(from);
+                        let quiet = a.net.seen.map_or(Duration::ZERO, |t| now.duration_since(t));
                         a.net.arrived(&h, n, now);
+                        let ends = a.stream.end.is_some_and(|e| a.stream.contiguous() >= e);
+                        if let Some(wanted_ms) = wanted.filter(|_| !ends && !a.stream.paused) {
+                            let buffered_ms = (a.stream.buffered() * 1000 / a.stream.format.frame_rate() as u64) as u32;
+                            let gap = !a.stream.missing().is_empty();
+                            if a.level.is_short(&Arrival { buffered_ms, wanted_ms, quiet, every: info, gap }) {
+                                let app = app.clone();
+                                // It writes to the card, for which no packet may wait
+                                std::thread::spawn(move || app.lengthen_buffer(quiet));
+                            }
+                        }
                         urgent = a.stream.insert(h.offset, payload);
                     }
                 }

@@ -268,7 +268,7 @@ mod tests {
         let format = Format { encoding: Encoding::DsdU32Be, rate: 44_100 * multiple, channels: 2 };
         let t = Target { filter: Filter::PreciseLinear, ratio: 8, format, kind: Some(kind), bits: 32, cross, headroom_db: 0.0 };
         let from = Format { encoding: Encoding::S32Le, rate: source, channels: 2 };
-        let c = Converter::new(t, from, 250);
+        let c = Converter::new(t, from);
         let mut chain = Chain::new(&t);
         let mut s = Stream::new(1, from, 1000, 1);
         s.insert(0, &[0; 80]);
