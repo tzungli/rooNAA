@@ -115,7 +115,7 @@ pub fn describe(app: &App) -> serde_json::Value {
         "id": app.id, "name": name, "model": "rooNAA", "software": crate::VERSION, "hardware": app.model,
         "versions": [wire::VERSION], "encodings": ["s16le", "s24le3", "s32le", "dsd_u32be"], "channels": [2],
         "dac": dac, "caps": caps, "max_mtu": app.link().max_mtu, "busy": busy,
-        "features": ["resend", "resume", "live_transport", "gain", "now_playing"],
+        "features": ["resend", "resume", "live_transport", "gain", "now_playing", "controls"],
     })
 }
 

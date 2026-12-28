@@ -5,7 +5,8 @@ rooPlayer Network Audio Adapter：把樹莓派變成網路音訊接收端，從�
 - **DLNA / UPnP**：手機 App 或其他播放器可以直接播放到這台裝置，支援 FLAC、WAV、AIFF、ALAC、MP3、AAC、Vorbis、DSF、DFF。
 - **Roo Bridge**：接收 [rooPlayer](https://github.com/tzungli/roop2) 送來的 PCM 與 DSD。目前公開的 rooPlayer v0.3.8 還沒有這項功能，要等之後的版本。
 - **Spotify Connect**（預設關閉）：需要 Spotify Premium，並自行準備 Spotify 的 Soloist 程式與 API 金鑰。
-- **升頻**（預設關閉）：由樹莓派把 44.1 / 48 kHz 的 PCM 升頻成 PCM 或 DSD。
+- **升頻**（預設關閉）：由樹莓派把 44.1 到 96 kHz 的 PCM 升頻成 PCM 或 DSD。
+- 網頁上有「上一首」、「開始／暫停」、「下一首」控制鍵。控制 rooPlayer 需要之後的新版 rooPlayer。
 - 在網頁上設定，有新版本時會通知，也可以設為自動更新。
 - 接上 HDMI 螢幕可以顯示封面與歌曲資訊。
 
@@ -68,7 +69,7 @@ Soloist 每一版都有使用期限，到期後要下載新版再上傳，網頁
 
 - `src/`：接收端程式與網頁伺服器。`web/index.html`：設定網頁。
 - `src/dlna/`：DLNA 播放。`upnp.rs` 是搜尋、描述、指令與事件；`mod.rs` 是播放與換曲；`http.rs`、`decode.rs`、`dsd.rs` 是讀檔與解碼（Symphonia，MPL-2.0）。
-- `src/dsp/`：把 44.1 / 48 kHz 的 PCM 升頻成 PCM（到 384 kHz）或 DSD（到 DSD512），預設關閉。`filter.rs` 是升頻濾波器，`modulator.rs` 是 DSD 調變器，`speed.rs` 是網頁上的速度測試，都移植自 rooPlayer 的 `roo-dsp`；`mod.rs` 決定輸出格式並接進播放流程。
+- `src/dsp/`：把 44.1 到 96 kHz 的 PCM 升頻成 PCM（到 384 kHz）或 DSD（到 DSD512），預設關閉。`filter.rs` 是升頻濾波器，`modulator.rs` 是 DSD 調變器，`speed.rs` 是網頁上的速度測試，都移植自 rooPlayer 的 `roo-dsp`；`mod.rs` 決定輸出格式並接進播放流程。
 - `src/dsp/cut.rs`：升頻成 DSD 時，暫停與停止的淡入淡出。DSD 不能調音量，所以把那一小段重新調變，再找兩邊累計值相同的位置接回去。PCM 的淡入淡出在 `src/stream.rs`；原生 DSD 與 DoP 不處理。
 - `src/network.rs`：Jumbo Frame 的網路驅動與 Wi-Fi，都預設關閉，關閉時不載入任何東西。
 - `extras/`：這兩項功能用到的檔案，包在主程式裡，所以網頁更新就能送達。`build-driver.sh` 與 `build-wifi.sh` 在 Ubuntu 26.04 的容器內重新製作 `extras/built/`。核心換版時兩個都要重做。授權在 `extras/LICENSES.txt`。

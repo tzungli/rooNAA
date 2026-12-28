@@ -57,6 +57,7 @@ static float sample(int64_t n, int c) {
 }
 
 static void drain_done(void *s, int ok, void *u) { drained = 1; }
+static int lossless;
 static void drop(void *op) { if (op) pa_operation_unref(op); }
 static void underflow(void *s, void *u) { underflows++; }
 
@@ -112,13 +113,13 @@ static void say(const char *text) {
 
 static void say_state(void) {
     char b[3000]; struct timeval t; gettimeofday(&t, NULL);
-    snprintf(b, sizeof b, "{\"type\":\"playback_state\",\"status\":\"%s\",\"audio_quality\":{\"tier\":\"lossless\",\"source_bit_depth\":24},"
+    snprintf(b, sizeof b, "{\"type\":\"playback_state\",\"status\":\"%s\",\"audio_quality\":{\"tier\":\"%s\",\"source_bit_depth\":%s},"
         "\"item\":{\"uri\":\"spotify:track:t%d\",\"entity_type\":\"track\",\"decorations\":{\"identity\":{\"name\":\"歌曲 %d\"},"
         "\"visual_identity\":{\"cover\":[{\"url\":\"https://i.scdn.co/image/%d\",\"size\":\"large\"}]},"
         "\"parent\":{\"entity\":{\"decorations\":{\"identity\":{\"name\":\"測試專輯\"}}}},\"creators\":[{\"entity\":{\"decorations\":{\"identity\":{\"name\":\"測試歌手\"}}}}],"
-        "\"playback\":{\"duration_ms\":%lld}}},\"position\":{\"position_ms\":%.0f,\"timestamp_ms\":%lld,\"speed\":%d},\"volume\":%d,\"is_active\":%s}",
-        !logged_in ? "idle" : playing ? "playing" : "paused", track, track, track, length == 1 << 30 ? 200000LL : (long long)length * 1000 / rate,
-        fmax(0, at * 1000.0 / rate - latency_ms()), t.tv_sec * 1000LL + t.tv_usec / 1000, playing, volume, active ? "true" : "false");
+        "\"playback\":{\"duration_ms\":%lld}}},\"position\":{\"position_ms\":%.0f,\"timestamp_ms\":%lld,\"speed\":%d},\"volume\":%d,\"is_active\":%s,\"available_actions\":{%s\"skip_next\":{},\"play\":{}}}",
+        !logged_in ? "idle" : playing ? "playing" : "paused", lossless ? "lossless" : "high", lossless ? "24" : "null", track, track, track, length == 1 << 30 ? 200000LL : (long long)length * 1000 / rate,
+        fmax(0, at * 1000.0 / rate - latency_ms()), t.tv_sec * 1000LL + t.tv_usec / 1000, playing, volume, active ? "true" : "false", track > 1 ? "\"skip_prev\":{}," : "");
     say(b);
 }
 
@@ -153,9 +154,31 @@ static void jump(int64_t to) {
     unlock();
 }
 
+/* As reported for Soloist 2: the quality of an account counts, a new account has 160 kbit/s, and a mark
+ * says that the settings are not read again. */
+static void quality(int fresh) {
+    char p[700], line[300]; int level = 0, copied = 0; FILE *f;
+    snprintf(p, sizeof p, "%s/settings", data_dir); mkdir(p, 0700); strcat(p, "/Users"); mkdir(p, 0700); strcat(p, "/a-user"); mkdir(p, 0700); strcat(p, "/prefs");
+    if (fresh && (f = fopen(p, "wx"))) { fputs("audio.gapless_v2=true\n", f); fclose(f); }
+    if (!(f = fopen(p, "r"))) return;
+    while (fgets(line, sizeof line, f)) {
+        sscanf(line, "audio.play_bitrate_non_metered_enumeration=%d", &level);
+        if (!strncmp(line, "audio.non_metered_quality_migrated_to_playback_settings=true", 60)) copied = 1;
+    }
+    fclose(f);
+    char s[700]; snprintf(s, sizeof s, "%s/account/quality", data_dir);
+    if (!copied) {
+        if ((f = fopen(s, "w"))) { fprintf(f, "%d", level); fclose(f); }
+        if ((f = fopen(p, "a"))) { fputs("audio.non_metered_quality_migrated_to_playback_settings=true\n", f); fclose(f); }
+    }
+    if ((f = fopen(s, "r"))) { if (fscanf(f, "%d", &level) != 1) level = 0; fclose(f); }
+    lossless = level >= 5;
+}
+
 static void login(void) {
     char p[600]; snprintf(p, sizeof p, "%s/account", data_dir); mkdir(p, 0700); strcat(p, "/session");
     FILE *f = fopen(p, "w"); if (f) { fprintf(f, "logged in\n"); fclose(f); }
+    quality(1);
     logged_in = active = 1; say_auth();
 }
 
@@ -171,6 +194,7 @@ static void obey(char *c) {
     else if (sscanf(c, "volume %d", &a) == 1) { volume = a; say_volume(); return; }
     else if (sscanf(c, "exit %d", &a) == 1) { fprintf(stderr, "the end came\n"); exit(a); }
     else if (sscanf(c, "silent %d", &a) == 1) { silent = a; return; }
+    else if (!strcmp(c, "activate")) active = 1;
     else if (!strcmp(c, "close")) close_stream();
     say_state();
 }
@@ -178,7 +202,8 @@ static void obey(char *c) {
 static void from_client(char *m) {
     char *p;
     note(m);
-    if (strstr(m, "\"pause\"")) set_playing(0);
+    if (strstr(m, "\"skip_next\"") || strstr(m, "\"skip_prev\"")) { track += strstr(m, "next") ? 1 : -1; silent = 0; if (stream) jump(0); set_playing(1); }
+    else if (strstr(m, "\"pause\"")) set_playing(0);
     else if (strstr(m, "\"play\"")) { silent = 0; set_playing(1); if (stream) { lock(); fill(stream, pa_stream_writable_size(stream), NULL); unlock(); } }
     else if (strstr(m, "\"seek\"") && (p = strstr(m, "position_ms\":"))) { silent = 0; jump((int64_t)atoll(p + 13) * rate / 1000); }
     else if (strstr(m, "\"set_volume\"") && (p = strstr(m, "volume\":"))) { char *q; while ((q = strstr(p + 1, "volume\":"))) p = q; volume = atoi(p + 8); say_volume(); return; }
@@ -238,7 +263,7 @@ int main(int argc, char **argv) {
     struct sockaddr_in names = { AF_INET, htons(5353), { INADDR_ANY } };
     if (bind(socket(AF_INET, SOCK_DGRAM, 0), (void *)&names, sizeof names) < 0) note("no port for names");
     bind(l, (void *)&a, sizeof a); listen(l, 4); getsockname(l, (void *)&a, &s);
-    snprintf(p, sizeof p, "%s/account/session", data_dir); logged_in = !access(p, F_OK);
+    snprintf(p, sizeof p, "%s/account/session", data_dir); logged_in = !access(p, F_OK); if (logged_in) quality(0);
     snprintf(p, sizeof p, "%s/ws.port", data_dir); FILE *f = fopen(p, "w"); fprintf(f, "%d\n", ntohs(a.sin_port)); fclose(f);
     snprintf(p, sizeof p, "%s/cmd", data_dir);
     long done = 0; int told = 0, rounds = 0;

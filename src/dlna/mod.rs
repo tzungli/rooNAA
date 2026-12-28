@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 
 use self::decode::{Failure, Info, Source};
 use crate::now::{self, Art, Heard, Phase, Song, Tags};
+use crate::remote::Action;
 use crate::settings::VolumeMode;
 use crate::stream::{Encoding, Format, Stream};
 use crate::wire::State;
@@ -289,6 +290,24 @@ impl App {
         };
         let next = r.job.as_ref().and_then(|j| j.segments.get(1)).map(|s| song_of(&s.media, Some(&s.info)));
         Some(Heard { song, phase, position: r.position, next })
+    }
+
+    /// What the buttons on the web page can do.
+    pub fn dlna_actions(&self) -> Vec<Action> {
+        let r = locked(&self.dlna.renderer);
+        let on = match r.state {
+            _ if r.current.is_none() => return Vec::new(),
+            Transport::NoMedia => return Vec::new(),
+            Transport::Stopped => return vec![Action::Play],
+            Transport::Paused => Action::Play,
+            Transport::Playing | Transport::Transitioning => Action::Pause,
+        };
+        // Radio has no beginning
+        let mut all = if r.duration > 0.0 { vec![Action::Previous, on] } else { vec![on] };
+        if r.next.is_some() {
+            all.push(Action::Next);
+        }
+        all
     }
 
     pub fn dlna_status(&self) -> Value {

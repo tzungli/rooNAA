@@ -125,7 +125,7 @@ def exact():
     time.sleep(2)
     assert find(r.heard(), expected(7, 96000)) is not None
     s = r.status()
-    assert s['stream']['rate'] == 96000 and s['now']['title'] == '歌曲 7' and s['now']['format'] == 'Spotify · Lossless 24 bit / 96 kHz', s['now']
+    assert s['stream']['rate'] == 96000 and s['now']['title'] == '歌曲 7' and s['now']['format'] == 'Spotify · High · 96 kHz', s['now']
     assert abs(s['now']['position_s'] - s['stream']['position_s']) < .3, (s['now']['position_s'], s['stream']['position_s'])
     assert s['stream']['underruns'] == 0
 
@@ -321,6 +321,27 @@ def account():
     assert not os.path.exists(r.place) and subprocess.run(['pgrep', '-f', r.place]).returncode
 
 
+def lossless():
+    """An account starts with 160 kbit/s. It gets lossless as soon as nobody listens, and only once."""
+    r = Roona()
+    r.do('login', 'play 1 44100')
+    r.until(r.playing)
+    r.until(lambda: r.spotify()['tier'] == 'high')
+    r.do('pause')
+    r.until(lambda: 'so that the new account gets lossless' in r.log(), 50)
+    r.until(lambda: r.log().count('Spotify: ready') == 2)
+    r.do('activate', 'play 1 44100')
+    r.until(lambda: r.spotify()['tier'] == 'lossless')
+    assert r.status()['now']['format'] == 'Spotify · Lossless 24 bit / 44.1 kHz'
+    # A lower quality from the app stays, also after the next start
+    open(r.place + '/data/account/quality', 'w').write('4')
+    r.post('settings', {'name': 'Other'})
+    r.until(lambda: r.log().count('Spotify: ready') == 3)
+    r.do('activate', 'play 1 44100')
+    r.until(lambda: r.spotify()['tier'] == 'high')
+    assert r.log().count('lossless was asked for') == 2
+
+
 def wrong_files():
     r = Roona(setup=False)
     r.until(lambda: r.spotify()['state'] == 'no_program')
@@ -387,7 +408,95 @@ def clock(ppm):
     assert n > 24 * 44100 and max(levels) - min(levels) < 200, levels
 
 
-TESTS = {f.__name__: f for f in (exact, pause_and_seek, volume, rooplayer_first, dlna_and_spotify, upsampling, account, wrong_files, big_files, stuck)}
+def controls():
+    """The buttons of the web page reach what plays, and only offer what is possible there."""
+    r = Roona()
+
+    def can():
+        c = r.status()['controls']
+        return c and (c['from'], c['actions'])
+
+    def press(a):
+        return r.post('control/' + a).get('error')
+    assert can() is None and press('play') == 'not_possible'
+
+    # Spotify
+    r.do('login', 'play 1 44100')
+    r.until(r.playing)
+    assert can() == ('spotify', ['pause', 'next']), can()
+    assert press('previous') == 'not_possible' and press('next') is None
+    r.until(lambda: r.status()['now']['title'] == '歌曲 2' and can() == ('spotify', ['previous', 'pause', 'next']))
+    assert press('pause') is None
+    r.until(lambda: r.status()['stream']['state'] == 'paused' and can() == ('spotify', ['previous', 'play', 'next']))
+    press('play')
+    r.until(r.playing)
+    press('previous')
+    r.until(lambda: r.status()['now']['title'] == '歌曲 1')
+
+    # DLNA: one song, and perhaps the next one
+    body = {}
+    for n in 'ab':
+        f = io.BytesIO()
+        w = wave.open(f, 'wb')
+        w.setparams((2, 2, 44100, 0, 'NONE', None))
+        w.writeframes(b'\1\2' * 44100 * 2 * 20)
+        body[f'/{n}.wav'] = f.getvalue()
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(body[self.path])))
+            self.end_headers()
+            try:
+                self.wfile.write(body[self.path])
+            except OSError:
+                pass
+
+        def log_message(self, *a):
+            pass
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def soap(action, inner=''):
+        b = f'<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:{action} xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID>{inner}</u:{action}></s:Body></s:Envelope>'
+        q = urllib.request.Request(f'http://127.0.0.1:{r.web}/upnp/control/AVTransport', b.encode(), {'SOAPACTION': f'"urn:schemas-upnp-org:service:AVTransport:1#{action}"', 'Content-Type': 'text/xml'})
+        return urllib.request.urlopen(q, timeout=5).read().decode()
+
+    def uri(kind, name):
+        meta = f'&lt;DIDL-Lite&gt;&lt;item&gt;&lt;dc:title&gt;{name}&lt;/dc:title&gt;&lt;/item&gt;&lt;/DIDL-Lite&gt;'
+        soap(f'Set{"Next" if kind == "Next" else ""}AVTransportURI', f'<{kind}URI>http://127.0.0.1:{server.server_port}/{name}.wav</{kind}URI><{kind}URIMetaData>{meta}</{kind}URIMetaData>')
+    uri('Current', 'a')
+    soap('Play', '<Speed>1</Speed>')
+    r.until(lambda: (r.status()['stream'] or {}).get('origin') == 'dlna' and can() == ('dlna', ['previous', 'pause']))
+    assert press('next') == 'not_possible'
+    r.until(lambda: r.status()['dlna']['position_s'] > 1.5)
+    press('previous')
+    r.until(lambda: r.status()['dlna']['position_s'] < 1 and can() == ('dlna', ['previous', 'pause']))
+    press('pause')
+    r.until(lambda: can() == ('dlna', ['previous', 'play']) and 'PAUSED_PLAYBACK' in soap('GetTransportInfo'))
+    press('play')
+    uri('Next', 'b')
+    r.until(lambda: can() == ('dlna', ['previous', 'pause', 'next']))
+    press('next')
+    r.until(lambda: r.status()['dlna']['title'] == 'b' and r.status()['dlna']['state'] == 'playing' and can() == ('dlna', ['previous', 'pause']))
+
+    # rooPlayer: an older one says nothing, then one that does
+    b = Bridge(r)
+    b.ask({'op': 'open', 'stream': 1, 'encoding': 's16le', 'rate': 44100, 'channels': 2, 'bits': 16, 'start_ms': 100, 'buffer_ms': 500}, 'opened')
+    assert can() == ('bridge', None) and press('next') == 'not_possible', can()
+    b.ask({'op': 'controls', 'actions': ['previous', 'pause', 'dance', 5, 'next']})
+    r.until(lambda: can() == ('bridge', ['previous', 'pause', 'next']))
+    for a in ('previous', 'pause', 'next'):
+        assert press(a) is None and b.ask({'op': 'ping'}, 'control')['action'] == a
+    assert press('play') == 'not_possible'
+    # Nothing is open any more, but the player can go on
+    b.ask({'op': 'close', 'stream': 1})
+    b.ask({'op': 'controls', 'actions': ['play']})
+    r.until(lambda: can() is not None and can()[0] in ('bridge', 'spotify'))
+    b.tcp.close()
+
+
+TESTS = {f.__name__: f for f in (controls, exact, pause_and_seek, volume, rooplayer_first, dlna_and_spotify, upsampling, account, lossless, wrong_files, big_files, stuck)}
 # Far more than any real clock, so that a short test shows it
 TESTS['clock_fast'] = lambda: clock(20000)
 TESTS['clock_slow'] = lambda: clock(-20000)

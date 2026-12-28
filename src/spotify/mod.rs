@@ -20,10 +20,13 @@ use self::program::{Info, Place};
 use self::pulse::{Activity, Sink};
 use self::ws::WebSocket;
 use crate::now::{clean, Art, Heard, Phase, Song};
+use crate::remote::Action;
 use crate::settings::{Normalization, Settings, SpotifySettings, VolumeMode};
 use crate::{dlna, locked, log, system, App};
 
 const TICK: Duration = Duration::from_millis(10);
+/// How long nothing plays before Soloist is started again for a new account.
+const IDLE: Duration = Duration::from_secs(30);
 /// A new connection to the account is saved after this, when Soloist has written all of it.
 const SETTLE: Duration = Duration::from_secs(8);
 /// Later changes are only saved this often, to spare the card. They are also saved when it ends.
@@ -45,6 +48,8 @@ struct Remote {
     bits: Option<u64>,
     /// Milliseconds, when that was, and how fast it moves.
     position: (f64, Option<Instant>, f64),
+    /// "available_actions", if Soloist tells them.
+    possible: Option<Vec<String>>,
 }
 
 impl Remote {
@@ -60,6 +65,18 @@ impl Remote {
         let age = p["timestamp_ms"].as_f64().map(|t| now - t).filter(|a| (0.0..5000.0).contains(a)).unwrap_or(0.0);
         let at = Instant::now().checked_sub(Duration::from_secs_f64(age / 1000.0)).unwrap_or_else(Instant::now);
         self.position = (ms, Some(at), p["speed"].as_f64().unwrap_or(0.0));
+    }
+
+    fn actions(&self) -> Vec<Action> {
+        let on = match self.status.as_str() {
+            _ if !self.active || self.item["uri"].as_str().unwrap_or("").is_empty() => return Vec::new(),
+            "playing" | "buffering" => Action::Pause,
+            "paused" => Action::Play,
+            _ => return Vec::new(),
+        };
+        let can = |name: &str| self.possible.as_ref().is_none_or(|p| p.iter().any(|a| a == name));
+        // Playing and pausing always work. The list may be from before the last change of the two
+        [(Action::Previous, can("skip_prev")), (on, true), (Action::Next, can("skip_next"))].into_iter().filter(|a| a.1).map(|a| a.0).collect()
     }
 
     /// Returns `true` if the track is another one.
@@ -80,6 +97,7 @@ impl Remote {
                 self.active = m["is_active"].as_bool().unwrap_or(self.active);
                 self.status = get("status").unwrap_or_default();
                 self.item = m["item"].clone();
+                self.possible = m["available_actions"].as_object().map(|a| a.keys().cloned().collect());
                 self.tier = m["audio_quality"]["tier"].as_str().unwrap_or("").into();
                 self.bits = m["audio_quality"]["source_bit_depth"].as_u64();
                 self.set_position(&m["position"]);
@@ -121,7 +139,16 @@ fn song_of(r: &Remote, rate: Option<u32>) -> Song {
     let quality = match (r.tier.as_str(), r.bits, rate) {
         ("lossless", Some(b), Some(rate)) => format!(" · Lossless {b} bit / {} kHz", rate as f64 / 1000.0),
         ("lossless", ..) => " · Lossless".into(),
-        (_, _, Some(rate)) => format!(" · {} kHz", rate as f64 / 1000.0),
+        (tier, _, Some(rate)) => {
+            let name = match tier {
+                "very_high" => " · Very high",
+                "high" => " · High",
+                "normal" => " · Normal",
+                "low" => " · Low",
+                _ => "",
+            };
+            format!("{name} · {} kHz", rate as f64 / 1000.0)
+        }
         _ => String::new(),
     };
     Song {
@@ -154,6 +181,8 @@ struct Shared {
     remote: Remote,
     /// It runs, but the Spotify app cannot find it.
     hidden: bool,
+    /// Buttons that were pressed on the web page.
+    pressed: Vec<Action>,
 }
 
 #[derive(Default)]
@@ -197,12 +226,26 @@ impl App {
         Some(Heard { song: song_of(&r, rate), phase, position, next: None })
     }
 
+    /// What the buttons on the web page can do.
+    pub fn spotify_actions(&self) -> Vec<Action> {
+        let s = locked(&self.spotify.shared);
+        if s.state == "ready" { s.remote.actions() } else { Vec::new() }
+    }
+
+    pub fn spotify_control(&self, action: Action) {
+        let mut s = locked(&self.spotify.shared);
+        if s.pressed.len() < 8 {
+            s.pressed.push(action);
+        }
+    }
+
     pub fn spotify_status(&self) -> Value {
         let s = locked(&self.spotify.shared);
         json!({
             "state": s.state, "detail": s.detail, "version": s.version, "program": s.info, "days_left": s.info.and_then(|i| i.days_left()),
             "key": s.has_key, "logged_in": s.remote.logged_in, "active": s.remote.active, "volume": s.remote.volume,
             "link": link_of(&s.remote.item), "error": *locked(&self.spotify.sink.failure), "hidden": s.hidden,
+            "tier": if s.remote.status == "playing" { s.remote.tier.as_str() } else { "" },
         })
     }
 
@@ -294,6 +337,7 @@ pub fn supervise(app: Arc<App>) {
         let began = Instant::now();
         let over = run(&app);
         locked(&app.spotify.shared).remote = Remote::default();
+        locked(&app.spotify.shared).pressed.clear();
         locked(&app.spotify.shared).hidden = false;
         app.spotify.running.store(false, Ordering::SeqCst);
         match over {
@@ -386,6 +430,12 @@ fn run(app: &Arc<App>) -> std::io::Result<Over> {
         return Err(e);
     }
 
+    match place.ask_for_lossless() {
+        Ok(true) => log!("Spotify: lossless was asked for"),
+        Ok(false) => {}
+        Err(e) => log!("Spotify: lossless cannot be asked for: {e}"),
+    }
+
     let sink = &app.spotify.sink;
     sink.stop.store(false, Ordering::SeqCst);
     sink.gain.store(0, Ordering::SeqCst);
@@ -413,6 +463,8 @@ fn run(app: &Arc<App>) -> std::io::Result<Over> {
         login: None,
         save_at: Instant::now() + SAVE_AGAIN,
         look_at: Some(Instant::now() + Duration::from_secs(10)),
+        idle: Instant::now(),
+        tier: String::new(),
     };
     let (began, mut tried) = (Instant::now(), Instant::now());
     let mut threads: Vec<std::thread::JoinHandle<()>> = Vec::new();
@@ -453,6 +505,10 @@ fn run(app: &Arc<App>) -> std::io::Result<Over> {
             }
         }
         run.tick(&place);
+        if run.wants_restart(&place) {
+            log!("Spotify: starting again, so that the new account gets lossless");
+            break Over::Wanted;
+        }
     };
     // While it still runs, so that the end is soft
     sink.stop.store(true, Ordering::SeqCst);
@@ -495,6 +551,10 @@ struct Run {
     save_at: Instant,
     /// When to look if the Spotify app can find this device.
     look_at: Option<Instant>,
+    /// Since when nothing plays.
+    idle: Instant,
+    /// The quality that the log knows.
+    tier: String,
 }
 
 impl Run {
@@ -512,6 +572,16 @@ impl Run {
 
     fn tick(&mut self, place: &Place) {
         self.listen();
+        let pressed = std::mem::take(&mut locked(&self.app.spotify.shared).pressed);
+        for a in pressed {
+            let name = match a {
+                Action::Previous => "skip_prev",
+                Action::Play => "play",
+                Action::Pause => "pause",
+                Action::Next => "skip_next",
+            };
+            self.command(name, json!({}));
+        }
         let activity = self.app.spotify.sink.activity(&self.app);
         self.set_volume(&activity);
         self.yield_dac(&activity);
@@ -526,6 +596,27 @@ impl Run {
                 None => {}
             }
         }
+    }
+
+    /// Soloist only reads its settings at the start. That can wait until nobody listens.
+    fn wants_restart(&mut self, place: &Place) -> bool {
+        let (playing, tier, logged_in) = {
+            let s = locked(&self.app.spotify.shared);
+            let r = &s.remote;
+            (matches!(r.status.as_str(), "playing" | "buffering"), r.tier.clone(), r.logged_in)
+        };
+        if playing && !tier.is_empty() && tier != "unknown" && tier != self.tier {
+            log!("Spotify: the quality is {tier}");
+            self.tier = tier;
+        }
+        if playing || !logged_in || self.login.is_some() {
+            self.idle = Instant::now();
+        }
+        if self.idle.elapsed() < IDLE {
+            return false;
+        }
+        self.idle = Instant::now();
+        place.is_lossless_open()
     }
 
     fn listen(&mut self) {
@@ -705,6 +796,21 @@ mod tests {
             r.hear(&m);
             song_of(&r, None);
         }
+    }
+
+    #[test]
+    fn buttons_follow_what_soloist_allows() {
+        let mut r = Remote::default();
+        assert!(r.actions().is_empty());
+        r.hear(&state());
+        assert_eq!(r.actions(), [Action::Previous, Action::Pause, Action::Next]);
+        let mut m = state();
+        m["status"] = json!("paused");
+        m["available_actions"] = json!({ "play": {}, "seek": {}, "skip_next": {} });
+        r.hear(&m);
+        assert_eq!(r.actions(), [Action::Play, Action::Next]);
+        r.hear(&json!({ "type": "device_changed", "is_active": false }));
+        assert!(r.actions().is_empty());
     }
 
     #[test]

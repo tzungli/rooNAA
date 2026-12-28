@@ -25,6 +25,8 @@ const USER: u32 = 990;
 const MARK: &str = "soloist-session-1";
 /// What Soloist writes for the time it runs.
 const PASSING: [&str; 3] = ["soloist.pid", "ws.addr", "ws.port"];
+/// Beside the files of Soloist, so that it is saved and forgotten with the account.
+const ASKED: &str = "roonaa-lossless";
 const LARGEST_SESSION: u64 = 8 << 20;
 
 /// The licences of the libraries for Soloist.
@@ -262,6 +264,56 @@ impl Place {
         }
     }
 
+    /// Soloist's settings, for everybody and for each account.
+    fn preferences(&self) -> Vec<String> {
+        let folder = |p: &str| fs::read_dir(self.root.join("data").join(p)).into_iter().flatten().flatten();
+        let users = folder("settings/Users").filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| format!("settings/Users/{}/prefs", e.file_name().to_string_lossy()));
+        let mut all: Vec<_> = users.filter(|p| self.root.join("data").join(p).is_file()).collect();
+        all.sort();
+        all.insert(0, "settings/prefs".into());
+        all
+    }
+
+    /// The settings that were already asked for lossless. The list is kept with the account.
+    fn asked(&self) -> Vec<String> {
+        fs::read_to_string(self.root.join("data").join(ASKED)).unwrap_or_default().lines().map(String::from).collect()
+    }
+
+    /// Asks for lossless, which Soloist does not do by itself. Only once for each account, so that a
+    /// lower quality that is chosen in the Spotify app later on stays. Only while Soloist does not run.
+    pub fn ask_for_lossless(&self) -> io::Result<bool> {
+        let (all, mut asked) = (self.preferences(), self.asked());
+        let new: Vec<_> = all.into_iter().filter(|p| !asked.contains(p)).collect();
+        for p in &new {
+            let path = self.root.join("data").join(p);
+            let text = lossless(&fs::read_to_string(&path).unwrap_or_default());
+            let folder = path.parent().expect("inside of data");
+            if !folder.exists() {
+                fs::create_dir(folder)?;
+                fs::set_permissions(folder, fs::Permissions::from_mode(0o700))?;
+                self.hand_over(folder)?;
+            }
+            self.write(&path, text.as_bytes())?;
+        }
+        if !new.is_empty() {
+            asked.extend(new.iter().cloned());
+            self.write(&self.root.join("data").join(ASKED), (asked.join("\n") + "\n").as_bytes())?;
+        }
+        Ok(!new.is_empty())
+    }
+
+    /// An account that came while Soloist runs still has its own settings.
+    pub fn is_lossless_open(&self) -> bool {
+        let asked = self.asked();
+        self.preferences().iter().any(|p| !asked.contains(p))
+    }
+
+    fn write(&self, path: &Path, content: &[u8]) -> io::Result<()> {
+        fs::write(path, content)?;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+        self.hand_over(path)
+    }
+
     pub fn start(&self, name: &str, volume: u8, normalization: &str) -> io::Result<Child> {
         let _ = fs::remove_file(self.root.join("data/ws.port"));
         let (data, cache) = (self.seen("data"), self.seen("cache"));
@@ -325,9 +377,7 @@ impl Place {
                     self.hand_over(&dir)?;
                 }
             }
-            fs::write(data.join(name), content)?;
-            fs::set_permissions(data.join(name), fs::Permissions::from_mode(0o600))?;
-            self.hand_over(&data.join(name))?;
+            self.write(&data.join(name), content)?;
         }
         Ok(())
     }
@@ -349,6 +399,18 @@ impl Drop for Place {
     fn drop(&mut self) {
         self.remove();
     }
+}
+
+/// Soloist's settings with the highest quality. Without them it takes 160 kbit/s. The last mark says that
+/// Soloist has already copied the quality to Spotify's servers and does not look here any more.
+fn lossless(prefs: &str) -> String {
+    const SET: [(&str, &str); 3] = [
+        ("audio.play_bitrate_enumeration", "5"), ("audio.play_bitrate_non_metered_enumeration", "5"), ("audio.play_bitrate_non_metered_migrated", "true"),
+    ];
+    const COPIED: &str = "audio.non_metered_quality_migrated_to_playback_settings";
+    let key = |l: &str| l.split('=').next().unwrap_or("").trim().to_string();
+    let rest = prefs.lines().filter(|l| key(l) != COPIED && !SET.iter().any(|(k, _)| key(l) == *k));
+    rest.map(|l| format!("{l}\n")).chain(SET.iter().map(|(k, v)| format!("{k}={v}\n"))).collect()
 }
 
 fn unpack_session(saved: &[u8]) -> Option<Vec<(&str, &[u8])>> {
@@ -441,6 +503,28 @@ mod tests {
         let n = bad.len();
         bad[n - 6] ^= 1;
         assert_eq!(find(&bad, &mut io::sink()), Err("archive"));
+    }
+
+    #[test]
+    fn lossless_is_asked_for_once_for_each_account() {
+        let root = std::env::temp_dir().join(format!("roona-lossless-{}", std::process::id()));
+        let place = Place { root: root.clone(), closed_off: false };
+        let read = |p: &str| fs::read_to_string(root.join("data").join(p)).unwrap();
+        fs::create_dir_all(root.join("data")).unwrap();
+        assert!(place.is_lossless_open() && place.ask_for_lossless().unwrap());
+        assert!(read("settings/prefs").contains("audio.play_bitrate_non_metered_enumeration=5\n"));
+        assert!(!place.is_lossless_open() && !place.ask_for_lossless().unwrap());
+        // Someone connects
+        fs::create_dir_all(root.join("data/settings/Users/a-user")).unwrap();
+        let own = "a=1\naudio.play_bitrate_enumeration=2\naudio.non_metered_quality_migrated_to_playback_settings=true\nb=\"x=y\"\n";
+        fs::write(root.join("data/settings/Users/a-user/prefs"), own).unwrap();
+        assert!(place.is_lossless_open() && place.ask_for_lossless().unwrap());
+        let now = read("settings/Users/a-user/prefs");
+        assert_eq!(now, "a=1\nb=\"x=y\"\naudio.play_bitrate_enumeration=5\naudio.play_bitrate_non_metered_enumeration=5\naudio.play_bitrate_non_metered_migrated=true\n");
+        // A choice in the app stays
+        fs::write(root.join("data/settings/Users/a-user/prefs"), own).unwrap();
+        assert!(!place.is_lossless_open() && !place.ask_for_lossless().unwrap());
+        assert_eq!(read("settings/Users/a-user/prefs"), own);
     }
 
     #[test]

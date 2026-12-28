@@ -38,8 +38,10 @@ impl Report {
         self.modulators.iter().any(|m| (m.0, m.1) == (kind, multiple) && m.2 >= NEEDED)
     }
 
-    pub fn fits_filter(&self, filter: Filter) -> bool {
-        self.filters.iter().any(|f| f.0 == filter && f.1 >= NEEDED)
+    /// `times` is the source as a multiple of 44.1 or 48 kHz. Twice the samples take at most twice the
+    /// time, because fewer steps follow to the same rate.
+    pub fn fits_filter(&self, filter: Filter, times: u32) -> bool {
+        self.filters.iter().any(|f| f.0 == filter && f.1 >= NEEDED * times as f32)
     }
 }
 

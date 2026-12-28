@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::audio::is_exact;
+use crate::remote::Action;
 use crate::settings::{Link, Transport};
 use crate::stream::{Encoding, Format, Stream};
 use crate::{locked, log, Active, App, Origin};
@@ -35,6 +36,8 @@ struct Session {
     peer: IpAddr,
     socket: Option<TcpStream>,
     lost_at: Option<Instant>,
+    /// What the sender can be asked for. Older ones do not tell.
+    actions: Option<Vec<Action>>,
 }
 
 #[derive(Deserialize)]
@@ -51,6 +54,8 @@ enum Request {
     Close { stream: u32 },
     /// What the display shows from a position of the stream on. There is no answer.
     NowPlaying(crate::now::Announcement),
+    /// What the sender would do now if it was asked with `control`. There is no answer.
+    Controls { actions: Vec<Value> },
     Ping {},
 }
 
@@ -134,6 +139,15 @@ impl App {
 
     pub fn sender(&self) -> Option<(String, String)> {
         locked(&self.control.session).as_ref().filter(|s| s.socket.is_some()).map(|s| (s.name.clone(), s.peer.to_string()))
+    }
+
+    /// `None` if the sender does not know the buttons, empty while it is not there.
+    pub fn sender_actions(&self) -> Option<Vec<Action>> {
+        locked(&self.control.session).as_ref().filter(|s| s.socket.is_some()).map_or(Some(Vec::new()), |s| s.actions.clone())
+    }
+
+    pub fn ask_sender(&self, action: Action) {
+        self.tell(&json!({ "op": "control", "action": action }));
     }
 
     fn open_stream(self: &Arc<Self>, session: u64, peer: IpAddr, o: &Open) -> Result<Value, &'static str> {
@@ -237,6 +251,7 @@ fn greet(app: &App, socket: &TcpStream, peer: IpAddr, connection: u64, r: Reques
     if !resumed && session.is_some() && session.as_ref().is_some_and(|s| s.socket.is_some()) && locked(&app.stream).as_ref().is_some_and(|a| a.from == Origin::Bridge) {
         return Err("busy");
     }
+    let actions = session.as_ref().filter(|_| resumed).and_then(|s| s.actions.clone());
     let token = if resumed { resume.unwrap_or_default() } else { random() };
     if let Some(old) = session.as_ref().and_then(|s| s.socket.as_ref()) {
         let _ = old.shutdown(std::net::Shutdown::Both);
@@ -250,7 +265,7 @@ fn greet(app: &App, socket: &TcpStream, peer: IpAddr, connection: u64, r: Reques
     }
     let name: String = name.chars().filter(|c| !c.is_control()).take(60).collect();
     log!("sender {name} ({peer}) {}", if resumed { "is back" } else { "connected" });
-    *session = Some(Session { token, connection, name, peer, socket: socket.try_clone().ok(), lost_at: None });
+    *session = Some(Session { token, connection, name, peer, socket: socket.try_clone().ok(), lost_at: None, actions });
     drop(session);
     let transport = app.transport();
     let welcome = json!({
@@ -317,6 +332,14 @@ fn talk(app: &Arc<App>, socket: TcpStream, peer: IpAddr, connection: u64) -> std
                     let mut s = locked(&app.stream);
                     if s.as_ref().is_some_and(|a| a.from == Origin::Bridge && a.stream.id == stream) {
                         app.replace_stream(&mut s, None);
+                    }
+                    None
+                }
+                Request::Controls { actions } => {
+                    // Later versions may know more of them
+                    let known = actions.iter().filter_map(|a| Action::parse(a.as_str()?)).collect();
+                    if let Some(s) = locked(&app.control.session).as_mut().filter(|s| s.connection == connection) {
+                        s.actions = Some(known);
                     }
                     None
                 }

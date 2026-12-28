@@ -72,7 +72,7 @@ CRC 之後若還有位元組，一律忽略。CRC、版本或開頭不符的封�
 {"id":"MAC 位址","name":"rooNAA","model":"rooNAA","software":"0.3.0","hardware":"Raspberry Pi 4 Model B Rev 1.5",
  "versions":[1],"encodings":["s16le","s24le3","s32le","dsd_u32be"],"channels":[2],
  "dac":"DAC 名稱或 null","caps":{"pcm_rates":[44100],"pcm_bits":32,"dsd_native":[22579200],"dsd_dop":[2822400]},
- "max_mtu":1500,"busy":null,"features":["resend","resume","live_transport","gain","now_playing"]}
+ "max_mtu":1500,"busy":null,"features":["resend","resume","live_transport","gain","now_playing","controls"]}
 ```
 
 不認識的欄位必須忽略。
@@ -103,9 +103,10 @@ DAC 需要的位元順序或 DoP 由接收端轉換。
 | `{"op":"gain","gain":65536}` | 無 |
 | `{"op":"close","stream":1}` | 無 |
 | `{"op":"now_playing","stream":1,…}`（見 6.1） | 無 |
+| `{"op":"controls","actions":[…]}`（見 6.2） | 無 |
 | `{"op":"ping"}` | `{"op":"pong"}` |
 
-- 接收端可以把 44.1 / 48 kHz 的 PCM 升頻後再交給 DAC（由接收端的設定決定，預設關閉）。這時 `device_format`、`device_rate` 是升頻後的格式，`exact` 為 `false`；位置與音框數一律以傳送端的取樣率計算，傳送端不需要改變做法。接收端建議的 `buffer_ms` 已包含升頻需要的時間。
+- 接收端可以把 44.1、48、88.2 與 96 kHz 的 PCM 升頻後再交給 DAC（由接收端的設定決定，預設關閉）。這時 `device_format`、`device_rate` 是升頻後的格式，`exact` 為 `false`；位置與音框數一律以傳送端的取樣率計算，傳送端不需要改變做法。接收端建議的 `buffer_ms` 已包含升頻需要的時間。
 - `frames` 是串流的總音框數。`null` 取消結尾，讓下一首無縫接在同一個串流後面；回答的 `ended` 為 `true` 時（結尾已播出，或升頻已經算到結尾）已經太遲，要開新的串流。
 - `gain` 是 16.16 定點數，只作用於 PCM，65536 時取樣完全不變。
 - `capacity` 是接收端最多能放的音框數。
@@ -121,6 +122,7 @@ DAC 需要的位元順序或 DoP 由接收端轉換。
 | `{"op":"failed","stream":1,"code":"device_lost"}` | 串流已停止。代碼：`device_lost`、`device_error`、`taken_over`（暫停或播完後，由另一個來源接手，例如 DLNA） |
 | `{"op":"device","receiver":{…}}` | DAC 或名稱改變 |
 | `{"op":"transport","transport":{…}}` | 傳輸設定改變，立即生效 |
+| `{"op":"control","action":"next"}` | 使用者在接收端按了控制鍵（見 6.2） |
 | `{"op":"error","code":"…"}` | `busy`、`version`、`hello_expected`、`no_device`、`format`、`encoding`、`no_stream`、`request` |
 
 ### 6.1 封面與歌曲資訊
@@ -148,6 +150,15 @@ DAC 需要的位元順序或 DoP 由接收端轉換。
 - 封面由接收端自己下載：JPEG、PNG、WebP、GIF 或 BMP，16 MB、每邊 8000 像素以內，建議 1000 像素左右的 JPEG。圖片不變時網址也要相同，圖片改變時網址必須改變。接收端必須保持圖片的比例。
 - 恢復中斷的連線（`resumed` 為 `true`）後要重送。
 - 接收端以最低優先順序下載與繪圖，不能影響播放。
+
+### 6.2 控制鍵
+
+接收端的 `features` 有 `controls` 時，使用者可以在接收端按上一首、播放、暫停、下一首。播放清單在傳送端，所以由傳送端說明目前能做什麼，並執行按下的動作。
+
+- 傳送端在每次 `welcome` 之後（包含恢復連線），以及內容改變時，送出 `{"op":"controls","actions":["previous","pause","next"]}`。可用的值是 `previous`、`play`、`pause`、`next`，只列出現在有作用的。空的清單表示不能控制。沒有送過時，接收端會說明這個傳送端還不支援。
+- 接收端送出 `{"op":"control","action":"next"}`，傳送端照自己的按鍵處理，結果以平常的 `open`、`pause`、`resume` 等訊息表達。接收端不會自己改變串流。
+- `play` 與 `pause` 不是切換：已經暫停時收到 `pause` 就不做任何事。
+- 雙方都要忽略不認識的動作。
 
 ## 7. 傳輸設定
 

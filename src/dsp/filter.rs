@@ -56,9 +56,12 @@ impl Filter {
     /// Input samples that are calculated together, for the filters that are too long for sums.
     fn block(self) -> Option<usize> {
         match self {
+            // Even the spectra of these stay in the fastest memory of the processor
+            Self::PreciseLinear | Self::PreciseMin => Some(256),
+            Self::GaussLong | Self::Wide => Some(512),
             Self::Apodizing => Some(2048),
             Self::SincM => Some(4096),
-            _ => None,
+            Self::SmoothLinear | Self::SmoothMin => None,
         }
     }
 

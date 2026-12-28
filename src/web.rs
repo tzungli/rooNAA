@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+use crate::remote::Action;
 use crate::settings::Settings;
 use crate::{audio, dlna, dsp, locked, log, net, now_us, system, App, Origin};
 
@@ -183,7 +184,7 @@ fn status(app: &App) -> Value {
         "device": dev, "caps": app.caps().map(|c| c.1),
         "cards": audio::list_cards().iter().map(|c| json!({ "name": c.2, "usb_id": c.3 })).collect::<Vec<_>>(),
         "gain": app.gain.load(Ordering::Relaxed), "playing": *locked(&app.playing), "stream": stream, "intervals": intervals.and_then(net::summarize), "sender": sender,
-        "dlna": app.dlna_status(), "spotify": app.spotify_status(), "now": app.now.status(), "screen": app.screen.size(),
+        "dlna": app.dlna_status(), "spotify": app.spotify_status(), "now": app.now.status(), "controls": app.controls(), "screen": app.screen.size(),
         "xruns": app.xruns.load(Ordering::Relaxed), "bad_packets": app.bad_packets.load(Ordering::Relaxed),
         "speeds": *locked(&app.speeds), "speed_test": app.speed_test.progress(),
         "throttled": system::throttled(), "weak_supply": system::weak_supply(), "clock_mhz": system::clock_mhz(), "boost": system::boost(&app.model), "update": app.update.status(), "settings": shown(&locked(&app.settings)),
@@ -304,6 +305,10 @@ fn act(app: &Arc<App>, path: &str, body: &[u8]) -> Option<Result<Value, String>>
                 restart(false)
             })
         }
+        _ if path.starts_with("/api/control/") => match Action::parse(&path["/api/control/".len()..]) {
+            Some(a) => app.control(a),
+            None => return None,
+        },
         "/api/restart" => restart(false),
         "/api/poweroff" => restart(true),
         SOLOIST_PATH => app.spotify_install(Some(body)),

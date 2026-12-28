@@ -10,6 +10,7 @@ mod mdns;
 mod net;
 mod network;
 mod now;
+mod remote;
 mod screen;
 mod settings;
 mod spotify;

@@ -1,4 +1,4 @@
-//! Upsampling on this device: audio of 44.1 or 48 kHz becomes PCM of up to 384 kHz or DSD of up to
+//! Upsampling on this device: PCM of 44.1 to 96 kHz becomes PCM of up to 384 kHz or DSD of up to
 //! DSD512. It sits between the stream and the thread that feeds the DAC. While it is switched off, and
 //! for every other format, nothing here runs and the samples go on untouched.
 
@@ -35,6 +35,8 @@ const BLOCK_MS: u32 = 10;
 const FULL: u32 = 65536;
 /// Above this the modulators bend the peaks.
 const KNEE: f64 = 0.65;
+/// Rate that the first step makes on the way to DSD, as a multiple of 44.1 or 48 kHz.
+const BEFORE_SECOND: u32 = 8;
 /// Rate of the samples that the modulators get, as a multiple of 44.1 or 48 kHz.
 const BEFORE_BITS: u32 = 32;
 
@@ -42,7 +44,7 @@ const BEFORE_BITS: u32 = 32;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Target {
     pub filter: Filter,
-    /// First step.
+    /// First step: how many samples it makes of one.
     pub ratio: u32,
     pub format: Format,
     pub kind: Option<Kind>,
@@ -64,10 +66,16 @@ impl Target {
 /// calculate. `None` leaves the audio as it is.
 pub fn target(settings: &Settings, device: &Device, speeds: Option<&speed::Report>, source: &Format) -> Option<(Target, Plan)> {
     let u = &settings.upsampling;
-    let filter = if speeds.is_none_or(|s| s.fits_filter(u.filter)) { u.filter } else { Filter::PreciseLinear };
-    if u.mode == Mode::Off || source.encoding.is_dsd() || source.channels != 2 || !matches!(source.rate, 44_100 | 48_000) {
+    if u.mode == Mode::Off || source.encoding.is_dsd() || source.channels != 2 {
         return None;
     }
+    // 44.1 or 48 kHz, and the source as a multiple of it
+    let (base, times) = match source.rate {
+        44_100 | 48_000 => (source.rate, 1),
+        88_200 | 96_000 => (source.rate / 2, 2),
+        _ => return None,
+    };
+    let filter = if speeds.is_none_or(|s| s.fits_filter(u.filter, times)) { u.filter } else { Filter::PreciseLinear };
     let make = |encoding, rate, ratio, cross| {
         let format = Format { encoding, rate, channels: 2 };
         let plan = device.plan(&format, 32, settings.dsd)?;
@@ -80,16 +88,16 @@ pub fn target(settings: &Settings, device: &Device, speeds: Option<&speed::Repor
         Some((Target { filter, ratio, format, kind, bits, cross, headroom_db: u.headroom_db }, plan))
     };
     if u.mode == Mode::Pcm {
-        return [8, 4, 2].into_iter().filter(|r| *r <= u.pcm).find_map(|r| make(Encoding::S32Le, source.rate * r, r, false));
+        return [8, 4, 2].into_iter().filter(|r| *r <= u.pcm && *r > times).find_map(|r| make(Encoding::S32Le, base * r, r / times, false));
     }
-    let families: &[u32] = match (source.rate, u.family) {
+    let families: &[u32] = match (base, u.family) {
         (48_000, Family::Own) => &[48_000, 44_100],
         _ => &[44_100],
     };
     [512, 256, 128, 64]
         .into_iter()
         .filter(|m| *m <= u.dsd && speeds.is_none_or(|s| s.fits(u.modulator, *m)))
-        .find_map(|m| families.iter().find_map(|f| make(Encoding::DsdU32Be, f * m, 8, source.rate != *f)))
+        .find_map(|m| families.iter().find_map(|f| make(Encoding::DsdU32Be, f * m, BEFORE_SECOND / times, base != *f)))
 }
 
 /// How much later the sender's audio is heard because of the upsampling. It has to be there on top of
@@ -573,9 +581,15 @@ mod tests {
 
     use super::*;
 
+    /// For a source of 44.1 or 48 kHz.
     fn target_of(filter: Filter, kind: Option<Kind>, rate: u32, cross: bool) -> Target {
         let encoding = if kind.is_some() { Encoding::DsdU32Be } else { Encoding::S32Le };
         Target { filter, ratio: 8, format: Format { encoding, rate, channels: 2 }, kind, bits: 32, cross, headroom_db: 0.0 }
+    }
+
+    /// For a source of 88.2 or 96 kHz.
+    fn target_of_double(filter: Filter, kind: Option<Kind>, rate: u32, cross: bool) -> Target {
+        Target { ratio: 4, ..target_of(filter, kind, rate, cross) }
     }
 
     /// The left channel after all steps, as numbers, as long as the source.
@@ -590,7 +604,7 @@ mod tests {
         for _ in 0..90 {
             chain.run([&zeros, &zeros], &mut out, true);
         }
-        let source = if target.format.rate % 44_100 == 0 && !target.cross { 44_100 } else { 48_000 };
+        let source = if target.format.rate % 44_100 == 0 && !target.cross { 44_100 } else { 48_000 } * 8 / target.ratio as usize;
         out.truncate(x.len() * target.format.frame_rate() as usize / source * 8);
         let left = out.chunks_exact(8).map(|f| u32::from_be_bytes([f[0], f[1], f[2], f[3]]));
         if target.kind.is_some() {
@@ -646,6 +660,23 @@ mod tests {
     }
 
     #[test]
+    fn twice_the_rate_keeps_what_is_above_20_khz() {
+        for (rate, cross, base) in [(11_289_600, false, 88_200.0), (12_288_000, false, 96_000.0), (11_289_600, true, 96_000.0)] {
+            let t = target_of_double(Filter::PreciseLinear, Some(Kind::Sdm7), rate, cross);
+            for f in [1000.0, 35_000.0] {
+                let (level, rest) = analyse(&render(&t, &tone(base, f, 0.5, 0.25)), rate as f64, f, 40_000.0);
+                assert!((level - 20.0 * 0.24f64.log10()).abs() < 0.02 && rest < -125.0, "{base} to {rate}, {f} Hz: {level} {rest}");
+            }
+        }
+        for filter in Filter::ALL {
+            let y = render(&target_of_double(filter, None, 384_000, false), &tone(96_000.0, 35_000.0, 0.5, 1.5));
+            let (level, rest) = analyse(&y, 384_000.0, 35_000.0, 185_000.0);
+            let below = if matches!(filter, Filter::SmoothLinear | Filter::SmoothMin) { -75.0 } else { -140.0 };
+            assert!((level + 6.0206).abs() < 0.01 && rest < below, "{filter:?}: {level} {rest}");
+        }
+    }
+
+    #[test]
     fn every_sample_keeps_its_place() {
         for filter in Filter::ALL {
             let mut x = vec![0.0; 3000];
@@ -673,11 +704,20 @@ mod tests {
         assert_eq!(target(&s, &d, None, &source(44_100)), None);
         s.upsampling.mode = Mode::Pcm;
         let rate = |s: &Settings, d: &Device, from| target(s, d, None, &source(from)).map(|t| (t.0.format.rate, t.0.cross));
-        assert_eq!((rate(&s, &d, 44_100), rate(&s, &d, 48_000), rate(&s, &d, 96_000)), (Some((176_400, false)), Some((192_000, false)), None));
+        assert_eq!((rate(&s, &d, 44_100), rate(&s, &d, 48_000)), (Some((176_400, false)), Some((192_000, false))));
+        let ratio = |s: &Settings, from| target(s, &d, None, &source(from)).map(|t| (t.0.format.rate, t.0.ratio, t.0.cross));
+        assert_eq!((ratio(&s, 88_200), ratio(&s, 96_000)), (Some((176_400, 2, false)), Some((192_000, 2, false))));
+        assert_eq!((ratio(&s, 176_400), ratio(&s, 192_000), ratio(&s, 32_000)), (None, None, None));
+        // Nothing to do if the source has this rate already
+        s.upsampling.pcm = 2;
+        assert_eq!((ratio(&s, 48_000), ratio(&s, 88_200), ratio(&s, 96_000)), (Some((96_000, 2, false)), None, None));
+        s.upsampling.pcm = 8;
         s.upsampling.mode = Mode::Dsd;
         s.upsampling.dsd = 512;
         assert_eq!((rate(&s, &d, 44_100), rate(&s, &d, 48_000)), (Some((11_289_600, false)), Some((11_289_600, true))));
+        assert_eq!((ratio(&s, 88_200), ratio(&s, 96_000)), (Some((11_289_600, 4, false)), Some((11_289_600, 4, true))));
         s.upsampling.dsd = 64;
+        assert_eq!(ratio(&s, 96_000), Some((3_072_000, 4, false)));
         assert_eq!(rate(&s, &d, 48_000), Some((3_072_000, false)));
         s.upsampling.family = Family::Cd;
         assert_eq!(rate(&s, &d, 48_000), Some((2_822_400, true)));
@@ -702,6 +742,11 @@ mod tests {
                 let (_, high) = analyse(&render(&t, &tone(44_100.0, 1000.0, 0.5, 0.4)), rate as f64, 1000.0, 50_000.0);
                 let (_, quiet) = analyse(&render(&t, &tone(44_100.0, 1000.0, 0.0, 0.4)), rate as f64, 1000.0, 20_000.0);
                 println!("{kind:?} DSD{multiple}: SNR {:.1} dB, to 50 kHz {:.1} dB, silence {quiet:.1} dBFS", s - n, s - high);
+                // As loud as the modulators take it unbent, very quiet, and two tones at the upper end
+                let snr = |level: f64| { let (s, n) = analyse(&render(&t, &tone(44_100.0, 1000.0, level, 0.4)), rate as f64, 1000.0, 20_000.0); s - n };
+                let two: Vec<f64> = tone(44_100.0, 18_000.0, 0.3, 0.4).iter().zip(tone(44_100.0, 19_000.0, 0.3, 0.4)).map(|(a, b)| a + b).collect();
+                let (_, between) = analyse(&render(&t, &two), rate as f64, 1000.0, 17_000.0);
+                println!("{kind:?} DSD{multiple}: loud {:.1} dB, -80 dB tone {:.1} dB, two tones leave {between:.1} dBFS below 17 kHz", snr(0.64), snr(0.0001));
             }
         }
         for filter in Filter::ALL {

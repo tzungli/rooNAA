@@ -235,7 +235,7 @@ fn revert(mut record: Record) {
 /// `roona --check`: a new version shows, before it is installed, that this device can run it. It uses the
 /// parts that depend on the processor: 0.5.0 only stopped when it unpacked or decrypted something.
 pub fn self_check() -> bool {
-    let sample: Vec<u8> = (0..200_000u32).map(|i| (i * i >> 7) as u8).collect();
+    let sample: Vec<u8> = (0..200_000u32).map(|i| (i.wrapping_mul(i) >> 7) as u8).collect();
     let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     let packed = packed.write_all(&sample).and_then(|()| packed.finish()).unwrap_or_default();
     let mut back = Vec::new();
