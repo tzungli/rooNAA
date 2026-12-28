@@ -1,0 +1,16 @@
+# Runs on the maker's computer, never on a device. See RELEASE.md.
+[package]
+name = "roonaa-sign"
+version = "1.0.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+ring = "0.17"
+rpassword = "7"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+strip = "symbols"

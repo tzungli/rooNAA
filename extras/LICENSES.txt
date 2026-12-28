@@ -3,6 +3,9 @@
 Parts that are only loaded when large packets or Wi-Fi are switched on
 ======================================================================
 
+The source of all parts from Ubuntu is also in rooNAA-<version>-sources.tar of the same version at
+https://github.com/tzungli/rooNAA/releases
+
 genet-jumbo, a changed bcmgenet driver of Linux, GNU GPL version 2.
     Source: /source/genet-jumbo.tar.xz on this device. It is made of the driver of Linux 7.0 and
     changes from https://github.com/raspberrypi/linux/pull/7852

@@ -15,6 +15,7 @@ mod settings;
 mod spotify;
 mod stream;
 mod system;
+mod update;
 mod web;
 mod wire;
 
@@ -134,6 +135,7 @@ pub struct App {
     pub xruns: AtomicU64,
     pub bad_packets: AtomicU64,
     pub wifi: network::Wifi,
+    pub update: update::Update,
 }
 
 impl App {
@@ -201,8 +203,12 @@ impl App {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--check") {
+        std::process::exit(if update::self_check() { 0 } else { 1 });
+    }
     now_us();
     recall_log();
+    update::settle();
     system::lock_memory();
     system::full_clock();
     // Everything here is needed all the time, so a mistake restarts the program. Only a damaged file
@@ -244,6 +250,7 @@ fn main() {
         xruns: AtomicU64::new(0),
         bad_packets: AtomicU64::new(0),
         wifi: Default::default(),
+        update: Default::default(),
     });
     log!("rooNAA {VERSION} on {}, {}, packets up to {max_mtu} bytes", app.model, app.id);
 
@@ -264,6 +271,7 @@ fn main() {
     start("now", Box::new(now::follow));
     start("cover", Box::new(now::load));
     start("screen", Box::new(screen::run));
+    start("update", Box::new(move |a| update::run(a, web_port)));
     if system::on_device() {
         start("mdns", Box::new(mdns::serve));
         if wifi {

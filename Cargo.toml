@@ -2,7 +2,7 @@
 # only thing they share is the protocol in PROTOCOL.md.
 [package]
 name = "roona"
-version = "0.5.2"
+version = "0.6.0"
 edition = "2021"
 
 [workspace]
@@ -22,6 +22,11 @@ ab_glyph_rasterizer = "0.1"
 flate2 = "1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1"
+# The signature of new versions. Also what rustls uses
+ring = "0.17"
+
+[build-dependencies]
+flate2 = "1"
 
 [profile.release]
 opt-level = 3

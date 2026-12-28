@@ -225,6 +225,18 @@ pub enum Language {
     En,
 }
 
+/// What happens when there is a new version of this program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateMode {
+    /// Nobody asks for one.
+    Off,
+    /// The web page shows it.
+    Notify,
+    /// It is installed after some time without playback.
+    Auto,
+}
+
 /// A screen at the HDMI socket.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -262,6 +274,7 @@ pub struct Settings {
     pub screen: Screen,
     pub network: Network,
     pub wifi: WifiSettings,
+    pub update: UpdateMode,
 }
 
 impl Default for Settings {
@@ -282,6 +295,7 @@ impl Default for Settings {
             screen: Screen::default(),
             network: Network::default(),
             wifi: WifiSettings::default(),
+            update: UpdateMode::Notify,
         }
     }
 }

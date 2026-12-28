@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the card image on Linux, without root rights.
-# Needs: curl dpkg-deb zstd kmod cpio mtools dosfstools python3 cargo with aarch64-unknown-linux-musl gcc-aarch64-linux-gnu
+# Needs: curl dpkg-deb xz zstd kmod cpio mtools dosfstools python3 cargo with aarch64-unknown-linux-musl gcc-aarch64-linux-gnu
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
@@ -61,11 +61,26 @@ cp "$work/pkg/linux-image-$kernel/boot/vmlinuz-$kernel" "$work/out/vmlinuz"
 echo "rooNAA $version" > "$work/out/roona.id"
 cat > "$work/out/LICENSES.txt" <<T
 rooNAA $version contains:
-- Linux $kernel and BusyBox 1.37, GNU GPL version 2. Source: https://launchpad.net/ubuntu/+source/linux-raspi and https://launchpad.net/ubuntu/+source/busybox
-- Raspberry Pi boot firmware, see below.
+- Linux $kernel and BusyBox 1.37 (with glibc, GNU LGPL version 2.1), GNU GPL version 2
+- Raspberry Pi boot firmware, see below
+- the program rooNAA with the parts listed below
+
+The source of all parts from Ubuntu is in rooNAA-$version-sources.tar, next to this image at
+https://github.com/tzungli/rooNAA/releases/tag/v$version
 
 T
-cat "$root/LICENSES-program.txt" "$root/extras/LICENSES.txt" >> "$work/out/LICENSES.txt"
+{
+    cat "$root/LICENSES-program.txt"
+    printf '\n\nThe screen uses Noto Sans CJK TC, (c) 2014-2021 Adobe (http://www.adobe.com/), reduced to what the screen needs:\n\n'
+    cat "$root/assets/OFL.txt" "$root/extras/LICENSES.txt"
+    printf '\n\n'
+    xz -dc "$root/extras/built/spotify-licenses.txt.xz"
+    printf '\n\n--- BusyBox ---\n\n'
+    cat "$work/pkg/busybox-static/usr/share/doc/busybox-static/copyright"
+    printf '\n\n--- Linux ---\n\n'
+    cat "$work/pkg/linux-modules-$kernel/usr/share/doc/linux-modules-$kernel/copyright"
+    printf '\n\n--- Raspberry Pi firmware ---\n\n'
+} >> "$work/out/LICENSES.txt"
 cat "$work/pkg/linux-firmware-raspi/usr/share/doc/linux-firmware-raspi/copyright" >> "$work/out/LICENSES.txt"
 put "$here/config.txt" "$here/cmdline.txt" "$work/out"/{vmlinuz,initrd.img,roona.id,LICENSES.txt} ::
 put "$fw"/{start4.elf,fixup4.dat} "$dt"/broadcom/{bcm2711-rpi-4-b,bcm2712-rpi-5-b,bcm2712d0-rpi-5-b}.dtb ::

@@ -3,89 +3,173 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f1f0f6" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#0f1018" media="(prefers-color-scheme:dark)">
 <title>rooNAA</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>
-:root{--bg:#f4f3f7;--card:#fff;--tone:#ebe9f1;--text:#1e1b26;--dim:#6c6779;--accent:#6b4fd8;--on:#fff;--bad:#c0342b;--ok:#23804f}
-@media (prefers-color-scheme:dark){:root{--bg:#141218;--card:#1e1b25;--tone:#2a2633;--text:#ece9f4;--dim:#a19bb0;--accent:#a08bf5;--on:#17131f;--bad:#ff8a80;--ok:#6fd49c}}
+:root{--bg:#f1f0f6;--card:#fff;--tone:#ecebf3;--line:#e2e0ec;--text:#1d1b28;--dim:#666278;--accent:#6b4fd8;--on:#fff;--bad:#c0342b;--ok:#1f7a4b;--h:290;--c:1;--panel:#e6e2f6;--ink:#6b4fd8;--ring:#cfc8ea;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1018;--card:#181a25;--tone:#242735;--line:#262938;--text:#eceef6;--dim:#a0a5b9;--accent:#a78bfa;--on:#14121f;--bad:#ff8a80;--ok:#6fd49c;--panel:#221f38;--ink:#a78bfa;--ring:#47416a}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,"Noto Sans TC","Microsoft JhengHei",sans-serif}
-main{max-width:860px;margin:0 auto;padding:20px 16px 60px}
-header{display:flex;align-items:center;gap:12px;margin-bottom:16px}
-h1{font-size:26px;margin:0}
-h2{font-size:17px;margin:0 0 14px}
-header span{color:var(--dim);flex:1}
-section{background:var(--card);border-radius:2px;padding:18px 20px;margin-bottom:14px}
-.now{font-size:20px;font-weight:600}
-#song{display:flex;gap:22px;align-items:center;margin-bottom:18px}
-#cover{flex:0 0 min(38%,240px);aspect-ratio:1;display:grid;place-items:center;background:var(--tone);border-radius:2px;overflow:hidden}
-#cover img{width:100%;height:100%;object-fit:contain}
-#cover img:not([hidden])+svg{display:none}
-#cover svg{width:56%;fill:none;stroke:var(--dim);stroke-width:2;opacity:.6}
-#song>div:last-child{flex:1;min-width:0;overflow-wrap:anywhere}
-#songTitle{font-size:clamp(19px,4.2vw,28px);font-weight:600;line-height:1.3}
-#songArtist{font-size:17px;margin-top:4px}
-#songFormat{margin-top:8px}
-#songTime{display:flex;justify-content:space-between;color:var(--dim);font-variant-numeric:tabular-nums;font-size:13px;margin-top:4px}
+header{position:sticky;top:0;z-index:2;display:grid;grid-template-columns:54px 1fr auto;align-content:center;align-items:center;gap:0 12px;min-height:60px;padding:6px max(16px,calc(50% - 600px));background:var(--bg);border-bottom:1px solid var(--line)}
+main{max-width:1232px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:19px;line-height:1.25;margin:0;overflow-wrap:anywhere}
+h2{font-size:19px;line-height:1.3;margin:0 0 8px}
+header img{grid-row:1/3}
+header span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;grid-area:2/2;color:var(--dim);font-size:12.5px;line-height:1.3}
+#lang{grid-area:1/3/3/4}
+section{background:var(--card);border-radius:3px;padding:20px 24px 14px;margin-bottom:14px}
 .dim{color:var(--dim)}
 .bad{color:var(--bad)}.ok{color:var(--ok)}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
-.grid div{background:var(--tone);border-radius:2px;padding:9px 12px;font-variant-numeric:tabular-nums}
-.grid small{display:block;color:var(--dim)}
-.bar{height:6px;background:var(--tone);border-radius:2px;margin-top:14px;overflow:hidden}
-.bar i{display:block;height:100%;background:var(--accent);width:0;transition:width .4s}
-label.row,div.row{display:flex;align-items:center;gap:14px;padding:9px 0;flex-wrap:wrap}
-.row>span{flex:1 1 220px}
-.row small{display:block;color:var(--dim)}
-input,select,button{font:inherit;color:inherit;background:var(--tone);border:0;border-radius:2px;padding:8px 10px;min-height:38px}
-input[type=number]{width:110px;text-align:right}
-input[type=text],select{width:220px;max-width:100%}
-input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--accent)}
+
+/* What plays: takes its hue from the cover (--h, --c), never its lightness, so that the text stays readable */
+#panel{background:var(--panel);padding:20px;transition:background-color .6s}
+@supports (color:oklch(0 0 0)){
+#panel{--panel:oklch(.925 calc(.024*var(--c)) var(--h));--ink:oklch(.48 calc(.115*var(--c)) var(--h));--ring:oklch(.8 calc(.06*var(--c)) var(--h));--dim:oklch(.45 calc(.03*var(--c)) var(--h))}
+@media (prefers-color-scheme:dark){#panel{--panel:oklch(.25 calc(.032*var(--c)) var(--h));--ink:oklch(.79 calc(.095*var(--c)) var(--h));--ring:oklch(.45 calc(.06*var(--c)) var(--h));--dim:oklch(.77 calc(.03*var(--c)) var(--h))}}}
+#cover{width:min(100%,44vh);aspect-ratio:1;display:grid;place-items:center;margin-bottom:16px}
+#cover:has(img:not([hidden])){aspect-ratio:auto}
+#cover img{width:100%;height:auto;max-height:44vh;object-fit:contain;object-position:0}
+#cover img:not([hidden])+svg{display:none}
+#cover svg{width:100%;height:100%;padding:22%;background:var(--ring);fill:none;stroke:var(--dim);stroke-width:1.5}
+#idle{display:block;width:min(72%,230px);height:auto;margin:14px auto 18px}
+#words{min-width:0;overflow-wrap:anywhere}
+#songTitle{font-size:25px;font-weight:700;line-height:1.28}
+#songTitle.long{font-size:19px}
+#songArtist{font-size:16px;margin-top:4px}
+#songTime{display:flex;justify-content:space-between;color:var(--dim);font-variant-numeric:tabular-nums;font-size:13px;margin-top:4px}
+#songLink{color:inherit}
+.now{font-size:15px;font-weight:600;display:flex;align-items:center;gap:9px}
+.now::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--dim)}
+.now.on{color:var(--ink)}.now.on::before{background:var(--ink)}
+.now.bad::before{background:var(--bad)}
+#song:not([hidden])~#state{margin-top:16px}
+#song[hidden]~#state .now{font-size:21px}
+#path{list-style:none;margin:16px 0 0;padding:0}
+#path li{display:flex;gap:14px;position:relative;padding-bottom:18px;min-width:0}
+#path li:last-child{padding-bottom:4px}
+#path li:not(:last-child)::after{content:"";position:absolute;left:21px;top:44px;bottom:0;width:2px;background:var(--ring)}
+#path i{flex:none;width:44px;height:44px;border-radius:50%;border:2px solid var(--ring);display:grid;place-items:center;font:700 11.5px/1 system-ui,sans-serif}
+#path li.on i{border-color:var(--ink);color:var(--ink)}
+#path li.on::after{background:var(--ink)!important}
+#path span{min-width:0;overflow-wrap:anywhere;padding-top:1px}
+#path b{display:block;line-height:1.4}
+#path small{display:block;color:var(--dim);font-size:13px;line-height:1.45}
+#path li.bad b{color:var(--bad)}
+#more{margin-top:12px;border-top:1px solid var(--ring);padding-top:4px}
+#more summary{color:var(--dim);font-size:13px}
+#stats{margin:6px 0 0;font-size:13px;font-variant-numeric:tabular-nums}
+#stats div{display:flex;justify-content:space-between;gap:12px;padding:4px 0}
+#stats dt{color:var(--dim);flex:none}
+#stats dd{margin:0;text-align:right;overflow-wrap:anywhere;min-width:0}
+
+.bar{height:4px;background:var(--tone);border-radius:2px;margin-top:14px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);width:0}
+#panel .bar{background:var(--ring)}#panel .bar i{background:var(--ink)}
+#more .bar{margin:4px 0 0}
+
+nav{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:14px}
+nav button{min-height:50px;padding:6px 4px;font-size:16px;font-weight:700;background:var(--card);color:var(--accent)}
+nav button[aria-selected=true]{background:var(--accent);color:var(--on)}
+
+label.row,div.row{display:flex;align-items:center;gap:8px 14px;padding:12px 0;flex-wrap:wrap;min-height:62px;border-top:1px solid var(--line)}
+h2+.row,h2+[hidden]+.row,summary+.row,[role=tabpanel] section>.row:first-child{border-top:0}
+.row>span{flex:1 1 240px;min-width:0}
+.row>span{font-weight:600}.row b{font-weight:inherit}
+.row small{display:block;color:var(--dim);font-size:13px;font-weight:400;line-height:1.5;max-width:44em}
+input,select,button{font:inherit;color:inherit;background:var(--tone);border:0;border-radius:3px;padding:8px 12px;min-height:40px}
+input[type=number]{width:92px;text-align:right}
+input[type=text],input[type=password]{width:240px;max-width:100%}
+select{min-width:200px;max-width:100%;cursor:pointer}
+select option{background:var(--card);color:var(--text)}
+.unit{align-self:center;height:40px;line-height:40px;margin-left:-16px;padding-right:12px;min-width:38px;background:var(--tone);border-radius:0 3px 3px 0;color:var(--dim);font-style:normal;font-size:13px}
+.unit:empty{display:none}
+input[type=checkbox]{appearance:none;flex:none;position:relative;width:48px;height:28px;min-height:0;padding:0;margin:0;border-radius:14px;background:var(--tone);box-shadow:inset 0 0 0 2px var(--dim);cursor:pointer;transition:background-color .15s}
+input[type=checkbox]::before{content:"";position:absolute;left:6px;top:6px;width:16px;height:16px;border-radius:50%;background:var(--dim);transition:transform .15s}
+input[type=checkbox]:checked{background:var(--accent);box-shadow:none}
+input[type=checkbox]:checked::before{transform:translateX(20px);background:var(--on)}
+input:disabled{opacity:.5;cursor:default}
 .row a{color:var(--accent)}
-.unit{width:34px;color:var(--dim)}
-button{cursor:pointer;padding:8px 16px}
-button:hover{filter:brightness(1.07)}
+button{cursor:pointer;padding:8px 18px;font-weight:600}
+@media (hover:hover){button:not(:disabled):hover,summary:hover{filter:brightness(1.08)}}
 button.main{background:var(--accent);color:var(--on)}
-button.on{background:var(--accent);color:var(--on)}
 button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-nav{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
-nav button{min-height:54px;font-size:18px;font-weight:600;background:var(--card);color:var(--accent);border:2px solid var(--accent)}
-nav button[aria-selected=true]{background:var(--accent);color:var(--on)}
-.buttons{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.buttons{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+#presets{display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:6px}
+#presets button{text-align:left;padding:10px 14px;border-left:4px solid transparent}
+#presets button small{display:block;font-weight:400;color:var(--dim);font-size:13px}
+#presets button[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--card))}
+#presets button[aria-pressed=true] b{color:var(--accent)}
+#presetNote{margin:0 0 10px;font-size:13px}
+summary{cursor:pointer;padding:10px 0;font-weight:600}
+.more{border-top:1px solid var(--line)}
+.more summary{color:var(--accent)}
 table{border-collapse:collapse;width:100%}
-td{padding:6px 8px 6px 0;vertical-align:top}
-td:first-child{white-space:nowrap;color:var(--dim);width:120px}
-#speeds{margin-top:10px;font-variant-numeric:tabular-nums}
-#speeds td{color:inherit}
-#speeds td.no{color:var(--dim)}
-#msg{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 18px;border-radius:2px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
-#msg.show{opacity:1}
-pre{background:var(--tone);padding:12px;overflow:auto;max-height:320px;font-size:12px;white-space:pre-wrap}
+#caps{margin-bottom:6px}
+#caps td{padding:7px 12px 7px 0;vertical-align:top;border-top:1px solid var(--line)}
+#caps tr:first-child td{border:0;font-weight:600;color:var(--text)}
+#caps td:first-child{white-space:nowrap;color:var(--dim);width:110px}
+#speeds{margin:10px 0;font-variant-numeric:tabular-nums}
+#speeds td{padding:7px 0 7px 10px;text-align:right;border-top:1px solid var(--line)}
+#speeds td:first-child{text-align:left;padding-left:0}
+#speeds tr:first-child td{border:0;color:var(--dim);font-size:13px}
+#speeds td.no{color:var(--dim);text-decoration:line-through}
+/* Covers the bar at the top and nothing that can be clicked below it */
+#msg{position:fixed;z-index:3;top:0;left:0;right:0;min-height:60px;display:grid;place-items:center;text-align:center;background:var(--accent);color:var(--on);padding:10px 20px;font-weight:600;opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s;pointer-events:none}
+#msg.show{opacity:1;visibility:visible}
+dialog{background:var(--card);color:var(--text);border:0;border-top:4px solid var(--accent);border-radius:3px;padding:24px;width:min(440px,calc(100vw - 32px));box-shadow:0 12px 40px #0006}
+dialog::backdrop{background:#0008}
+dialog p{margin:0 0 18px;font-size:16px}
+dialog .buttons{justify-content:flex-end;margin:0}
+pre{background:var(--tone);padding:12px;overflow:auto;max-height:420px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+#foot{font-size:13px}#foot a{color:inherit}
 [hidden]{display:none!important}
+@media (min-width:1000px){
+#cols{display:grid;grid-template-columns:minmax(320px,380px) minmax(0,1fr);gap:24px;align-items:start}
+#foot{grid-column:2;margin:0}}
+/* Only where all of it fits */
+@media (min-width:1000px) and (min-height:860px){#panel:not(:has([open])){position:sticky;top:80px}}
+@media (min-width:640px) and (max-width:999px){
+#panel{display:grid;grid-template-columns:1fr 1fr;gap:0 24px}#song,#idle{grid-row:1/4}#idle{align-self:center}#path{margin-top:14px}#song:not([hidden])~#state{margin-top:0}#more{grid-column:1/3}
+#stats{columns:2;column-gap:24px}#stats div{break-inside:avoid}}
+@media (max-width:639px){
+main{padding:12px 10px 32px}header{padding:6px 12px}
+section{padding:16px 16px 10px}#panel{padding:16px}
+#song{display:grid;grid-template-columns:116px 1fr;gap:0 14px;align-items:center}#cover{width:116px;margin:0}
+#songTitle{font-size:20px}#songTitle.long{font-size:16px}#songArtist{font-size:15px}#songPlace{grid-column:1/3}
+#idle{width:130px;margin:0 auto 10px}
+nav{grid-template-columns:repeat(3,1fr)}
+.row>span{flex-basis:170px}
+.row>select,.row>input[type=text],.row>input[type=password]{flex:1 1 220px;width:auto}
+#presets{grid-template-columns:1fr 1fr}
+#speeds{font-size:13px}#speeds td{padding-left:4px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
+<header><img src="/icon.svg" alt="" width="54" height="42"><h1 id="title">rooNAA</h1><span id="sub"></span><button id="lang">English</button></header>
 <main>
-<header><img src="/icon.svg" alt="" width="62" height="48"><h1 id="title">rooNAA</h1><span id="sub"></span><button id="lang">English</button></header>
-
-<section>
+<div id="cols">
+<section id="panel">
   <div id="song" hidden>
     <div id="cover"><img alt="" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22"/><circle cx="24" cy="24" r="14"/><circle cx="24" cy="24" r="5"/></svg></div>
-    <div><div id="songTitle"></div><div id="songArtist"></div><div class="dim" id="songAlbum"></div><div class="dim" id="songFormat"></div><a id="songLink" data-t="spOpen" target="_blank" rel="noreferrer" style="color:inherit" hidden></a>
-      <div class="bar" id="songBar"><i></i></div><div id="songTime"><span></span><span></span></div></div>
+    <div id="words"><div id="songTitle"></div><div id="songArtist"></div><div class="dim" id="songAlbum"></div><a id="songLink" data-t="spOpen" target="_blank" rel="noreferrer" hidden></a></div>
+    <div id="songPlace"><div class="bar" id="songBar"><i></i></div><div id="songTime"><span></span><span></span></div></div>
   </div>
-  <div class="now" id="now">…</div>
-  <div class="dim" id="detail"></div>
-  <div class="bar"><i id="fill"></i></div>
-  <div class="grid" id="stats"></div>
+  <img id="idle" src="/icon.svg" alt="" width="512" height="396">
+  <div id="state"><div class="now" id="now">…</div><div class="dim" id="detail"></div></div>
+  <ol id="path"></ol>
+  <details id="more"><summary><span id="brief"></span><div class="bar"><i id="fill"></i></div></summary><dl id="stats"></dl></details>
 </section>
 
-<nav role="tablist"><button role="tab" id="tabMain" aria-controls="pageMain" data-t="tabMain"></button><button role="tab" id="tabUp" aria-controls="pageUp" data-t="up"></button></nav>
+<div>
+<nav role="tablist"></nav>
 
-<div role="tabpanel" id="pageUp" aria-labelledby="tabUp" hidden>
+<div role="tabpanel" id="page-up" hidden>
 <section>
-  <p class="dim" data-t="upHint" style="margin:0 0 6px"></p>
+  <h2 data-t="up"></h2>
+  <p class="dim" data-t="upHint" style="margin:0 0 12px"></p>
   <label class="row"><span data-t="upMode"></span><select data-s="upsampling.mode"><option value="off" data-t="upOff"></option><option value="pcm">PCM</option><option value="dsd">DSD</option></select></label>
   <label class="row" data-up="pcm"><span><b data-t="upPcm"></b><small data-t="upPcmHint"></small></span><select data-s="upsampling.pcm" data-number><option value="2">88.2 / 96 kHz</option><option value="4">176.4 / 192 kHz</option><option value="8">352.8 / 384 kHz</option></select></label>
   <label class="row" data-up="dsd"><span><b data-t="upDsd"></b><small id="dsdNote"></small></span><select data-s="upsampling.dsd" data-number id="dsdRate"><option value="64">DSD64</option><option value="128">DSD128</option><option value="256">DSD256</option><option value="512">DSD512</option></select></label>
@@ -101,17 +185,21 @@ pre{background:var(--tone);padding:12px;overflow:auto;max-height:320px;font-size
 </section>
 </div>
 
-<div role="tabpanel" id="pageMain" aria-labelledby="tabMain">
+<div role="tabpanel" id="page-dac" hidden>
 <section>
   <h2 data-t="dac"></h2>
   <table id="caps"></table>
   <label class="row"><span data-t="device"></span><select data-s="device" id="cards"></select></label>
   <label class="row"><span data-t="dsd"></span><select data-s="dsd"><option value="auto" data-t="dsdAuto"></option><option value="dop" data-t="dsdDop"></option><option value="off" data-t="dsdOff"></option></select></label>
   <label class="row"><span><b data-t="mute"></b><small data-t="muteHint"></small></span><input type="number" min="0" max="3000" step="50" data-s="relock_mute_ms"><i class="unit">ms</i></label>
+  <details class="more"><summary data-t="advanced"></summary>
   <label class="row"><span data-t="usbBuffer"></span><input type="number" min="20" max="500" step="10" data-s="usb_buffer_ms"><i class="unit">ms</i></label>
   <label class="row"><span data-t="usbPeriod"></span><input type="number" min="1000" max="50000" step="500" data-s="usb_period_us"><i class="unit">µs</i></label>
+  </details>
 </section>
+</div>
 
+<div role="tabpanel" id="page-source" hidden>
 <section>
   <h2>DLNA / UPnP</h2>
   <label class="row"><span><b data-t="dlna"></b><small data-t="dlnaHint"></small></span><input type="checkbox" data-s="dlna.enabled"></label>
@@ -134,30 +222,29 @@ pre{background:var(--tone);padding:12px;overflow:auto;max-height:320px;font-size
     <div class="buttons"><button id="spForget" data-t="spForget"></button></div>
   </div>
 </section>
+</div>
 
-<section>
-  <h2 data-t="screen"></h2>
-  <p class="dim" id="noScreen" data-t="screenNone" style="margin:0 0 6px" hidden></p>
-  <label class="row"><span><b data-t="screenOn"></b><small id="screenSize"></small></span><input type="checkbox" data-s="screen.enabled"></label>
-  <label class="row" data-screen><span><b data-t="screenOff"></b><small data-t="screenOffHint"></small></span><input type="number" min="0" max="600" step="1" data-s="screen.off_after_min"><i class="unit" data-t="minutes"></i></label>
-  <label class="row" data-screen><span data-t="screenLang"></span><select data-s="screen.language"><option value="zh">中文</option><option value="en">English</option></select></label>
-</section>
-
+<div role="tabpanel" id="page-transport" hidden>
 <section>
   <h2 data-t="transport"></h2>
   <div class="buttons" id="presets"></div>
+  <p class="dim" id="presetNote" data-t="presetNone"></p>
   <label class="row"><span data-t="pacing"></span><select data-s="transport.pacing"><option value="auto" data-t="pAuto"></option><option value="fixed" data-t="pFixed"></option><option value="random" data-t="pRandom"></option></select></label>
   <label class="row" data-show="fixed random"><span><b data-t="interval"></b><small data-t="intervalHint"></small></span><input type="number" min="100" max="100000" step="50" data-s="transport.interval_us"><i class="unit">µs</i></label>
   <label class="row" data-show="random"><span data-t="intervalMin"></span><input type="number" min="100" max="100000" step="50" data-s="transport.interval_min_us"><i class="unit">µs</i></label>
+  <label class="row"><span><b data-t="buffer"></b><small data-t="bufferHint"></small></span><input type="number" min="50" max="4000" step="50" data-s="transport.buffer_ms"><i class="unit">ms</i></label>
+  <details class="more"><summary data-t="advanced"></summary>
   <label class="row"><span><b data-t="limit"></b><small data-t="limitHint"></small></span><input type="number" min="50" max="10000" step="50" data-s="transport.limit_us"><i class="unit">µs</i></label>
   <label class="row"><span><b data-t="mtu"></b><small id="mtuHint"></small></span><input type="number" min="576" max="9000" step="1" data-s="transport.mtu"><i class="unit">B</i></label>
-  <label class="row"><span><b data-t="buffer"></b><small data-t="bufferHint"></small></span><input type="number" min="50" max="4000" step="50" data-s="transport.buffer_ms"><i class="unit">ms</i></label>
   <label class="row"><span data-t="info"></span><input type="number" min="2000" max="500000" step="1000" data-s="transport.info_us"><i class="unit">µs</i></label>
   <label class="row"><span data-t="delay"></span><input type="number" min="0" max="5000" step="50" data-s="transport.start_delay_ms"><i class="unit">ms</i></label>
   <label class="row"><span data-t="timing"></span><select data-s="transport.timing"><option value="precise" data-t="tPrecise"></option><option value="light" data-t="tLight"></option></select></label>
   <label class="row"><span data-t="cpu"></span><input type="number" min="-1" max="255" step="1" data-s="transport.sender_cpu"><i class="unit"></i></label>
+  </details>
 </section>
+</div>
 
+<div role="tabpanel" id="page-network" hidden>
 <section id="network">
   <h2 data-t="link"></h2>
   <label class="row"><span data-t="fixed"></span><input type="checkbox" data-s="network.fixed" data-hold></label>
@@ -179,6 +266,16 @@ pre{background:var(--tone);padding:12px;overflow:auto;max-height:320px;font-size
     <p class="dim" data-t="wifiDsd" style="margin:14px 0 0"></p>
   </div>
 </section>
+</div>
+
+<div role="tabpanel" id="page-device" hidden>
+<section id="updates">
+  <h2 data-t="updates"></h2>
+  <p id="updState" role="status" style="margin:0 0 6px"></p>
+  <div class="bar" id="updBar" hidden><i></i></div>
+  <label class="row"><span><b data-t="updMode"></b><small data-t="updModeHint"></small></span><select data-s="update"><option value="notify" data-t="updNotify"></option><option value="auto" data-t="updAuto"></option><option value="off" data-t="updOff"></option></select></label>
+  <div class="buttons"><button class="main" id="updInstall" data-t="updInstall" hidden></button><button id="updCheck" data-t="updCheck"></button><button id="update" data-t="update"></button></div>
+</section>
 
 <section>
   <h2 data-t="unit"></h2>
@@ -186,16 +283,27 @@ pre{background:var(--tone);padding:12px;overflow:auto;max-height:320px;font-size
   <label class="row"><span data-t="leds"></span><input type="checkbox" data-s="leds_off"></label>
   <div class="buttons">
     <button data-a="restart" data-t="restart"></button><button data-a="poweroff" data-t="poweroff"></button>
-    <button data-a="defaults" data-t="defaults"></button><button id="update" data-t="update"></button>
+    <button data-a="defaults" data-t="defaults"></button>
     <button data-a="original" data-t="original"></button><button id="log" data-t="log"></button>
   </div>
   <input type="file" id="file" accept=".roona" hidden>
   <pre id="logText" hidden></pre>
 </section>
+
+<section>
+  <h2 data-t="screen"></h2>
+  <p class="dim" id="noScreen" data-t="screenNone" style="margin:0 0 6px" hidden></p>
+  <label class="row"><span><b data-t="screenOn"></b><small id="screenSize"></small></span><input type="checkbox" data-s="screen.enabled"></label>
+  <label class="row" data-screen><span><b data-t="screenOff"></b><small data-t="screenOffHint"></small></span><input type="number" min="0" max="600" step="1" data-s="screen.off_after_min"><i class="unit" data-t="minutes"></i></label>
+  <label class="row" data-screen><span data-t="screenLang"></span><select data-s="screen.language"><option value="zh">中文</option><option value="en">English</option></select></label>
+</section>
 </div>
-<p class="dim"><a href="/licenses" data-t="licenses" style="color:inherit"></a></p>
+</div>
+<p class="dim" id="foot"><a href="/licenses" data-t="licenses"></a></p>
+</div>
 </main>
 <div id="msg" role="status"></div>
+<dialog id="ask" aria-labelledby="askText"><p id="askText"></p><form method="dialog" class="buttons"><button value="" data-t="no"></button><button value="yes" class="main" data-t="yes"></button></form></dialog>
 
 <script>
 const T={zh:{lang:'English',dac:'DAC',device:'使用的 DAC',first:'自動（第一台 USB DAC）',dsd:'DSD 傳送方式',dsdAuto:'原生優先，不支援時用 DoP',dsdDop:'只用 DoP',dsdOff:'不接收 DSD',mute:'換取樣率後的靜音',muteHint:'開頭被切掉時加長',usbBuffer:'USB 緩衝',usbPeriod:'USB 每次寫入長度',
@@ -206,7 +314,7 @@ spUp:'Spotify 升頻',spUpOn:'使用「升頻」分頁的設定，只處理 44.1
 spVol:'Spotify 音量',spVolHint:'音量在升頻前調整',spVolApp:'由 Spotify App 調整',spFixed:'改成固定 100？Spotify 會以最大輸出播放。請先把 DAC 或擴大機的音量轉小。',spStartVol:'開始時的 Spotify 音量',spStartHint:'開機或重新開啟這個功能後的音量，0 到 100',spNorm:'音量平衡',spNormHint:'由 Spotify 的程式調整各首歌的音量。關閉時不調整',spNormOff:'關閉',spNormQuiet:'較小聲',spNormNormal:'一般',spNormLoud:'較大聲',
 spForget:'中斷 Spotify 帳號連結',spForgetAsk:'中斷這台裝置與 Spotify 帳號的連結？之後要再從 Spotify App 選一次這台裝置。',spRemoveAsk:'移除 Soloist 程式？',spKeyAsk:'移除 API 金鑰？',spOpen:'在 Spotify 開啟',
 spStates:{off:'',no_program:'還缺 Soloist 程式。Spotify 不允許附在 rooNAA 裡，要由你自己下載再上傳。',no_key:'還缺 API 金鑰。',starting:'正在啟動…',waiting:'準備好了。請在 Spotify App 的裝置清單選這台裝置。看不到時，請確認 App 和這台裝置在同一個網路，並關閉 VPN。',ready:'已連結 Spotify 帳號，可以播放。',expired:'Soloist 這一版已到期，請下載新版再上傳。',too_old:'Soloist 這一版太舊，請下載新版再上傳。',failed:'Soloist 無法執行，稍後會自動再試。'},spHidden:'不過 Soloist 沒有在網路上公開這台裝置，請把「顯示紀錄」的內容提供給開發者。',spClock:'還沒取得正確時間，請確認這台裝置能連上網際網路。稍後會自動再試。',spErr:{busy:'rooPlayer 正在播放，所以 Spotify 暫停了',rate:'DAC 不支援這首歌的取樣率',no_device:'沒有找到 DAC',device_lost:'DAC 已中斷連線',device_error:'無法開啟 DAC'},
-upPart:n=>`正在上傳… ${n}%`,upSave:'已傳完，正在檢查並存到記憶卡…',upRead:'瀏覽器讀不到這個檔案，請重新下載，或先複製到桌面再上傳',upCut:n=>`傳到 ${n}% 時連線中斷，請再試一次。原因可以看最下面的「顯示紀錄」`,upLarge:n=>`檔案有 ${n} MB，超過這台裝置的上限`,tabMain:'設定',up:'升頻',upHint:'只處理 44.1 與 48 kHz 的 PCM，由樹莓派計算。其他取樣率、原生 DSD，以及電腦已經升頻的音訊都原樣送出。Spotify Connect 要在「設定」分頁另外開啟。',upMode:'升頻方式',upOff:'關閉（原樣送出）',upPcm:'PCM 取樣率',upPcmHint:'DAC 不支援時改用較低的一級',upDsd:'DSD 規格',upMod:'調變器',upModHint:'超淨補償的優點在 DSD64。DSD128 以上，7 階標準在這裡的量測比較好，負載也低',
+upPart:n=>`正在上傳… ${n}%`,upSave:'已傳完，正在檢查並存到記憶卡…',upRead:'瀏覽器讀不到這個檔案，請重新下載，或先複製到桌面再上傳',upCut:n=>`傳到 ${n}% 時連線中斷，請再試一次。原因可以看「裝置」分頁的「顯示紀錄」`,upLarge:n=>`檔案有 ${n} MB，超過這台裝置的上限`,tabSource:'音源',tabTransport:'傳輸',yes:'確定',no:'取消',advanced:'進階設定',presetNone:'目前是自訂的組合',presetBuffer:n=>`緩衝 ${n} ms`,facts:'詳細數據',source:'來源',up:'升頻',upHint:'只處理 44.1 與 48 kHz 的 PCM，由樹莓派計算。其他取樣率、原生 DSD，以及電腦已經升頻的音訊都原樣送出。Spotify Connect 要在「音源」分頁另外開啟。',upMode:'升頻方式',upOff:'關閉（原樣送出）',upPcm:'PCM 取樣率',upPcmHint:'DAC 不支援時改用較低的一級',upDsd:'DSD 規格',upMod:'調變器',upModHint:'超淨補償的優點在 DSD64。DSD128 以上，7 階標準在這裡的量測比較好，負載也低',
 sdm5:'5 階標準',sdm7:'7 階標準',ec5:'5 階超淨補償',ec7:'7 階超淨補償',upFilter:'濾波器',filters:{'precise-linear':'精準・線性相位','precise-min':'精準・最小相位','smooth-linear':'平滑・線性相位','smooth-min':'平滑・最小相位','gauss-long':'高斯・長階','wide':'精準・寬頻','apodizing':'切趾・陡降','sinc-m':'百萬階 Sinc'},sincNote:'按下播放後會晚約 1 秒才有聲音',
 upFamily:'48 kHz 音源的 DSD',upFamilyHint:'播放 48 kHz 音源沒有聲音或有雜音時，改用 44.1 kHz 系列',familyOwn:'48 kHz 系列',familyCd:'44.1 kHz 系列',upRoom:'音量餘量',upRoomHint:'升頻前先降低音量，避免峰值超過上限。−4 dB 時 DSD 不會壓縮峰值',
 speed:'測試這台樹莓派的速度',speedNone:'還沒有測試。測試約需半分鐘，要先停止播放。',speedRun:'測試中，請先不要播放…',speedBusy:'請先停止播放，再測試速度',speedDone:n=>`數字是計算速度，1 為剛好跟上播放。達到 ${n} 才會使用。`,speedClock:n=>`測試時的處理器時脈：${n} MHz。`,boost:'處理器 1.8 GHz',boostHint:'約快兩成，但也更熱，請先加裝散熱片或風扇。改變後會重新啟動並重測速度',boostNot:'已開啟，但這塊板子沒有跑到 1.8 GHz',boostOn:'開啟 1.8 GHz？樹莓派會更熱，並會重新啟動，播放會中斷。',boostOff:'改回 1.5 GHz？樹莓派會重新啟動，播放會中斷。',cpu_:'處理器時脈',weak:'（供電不足）',tooSlow:x=>`這台樹莓派跑不動這個組合，會改用 ${x}`,tooSlowAll:'這台樹莓派跑不動這款調變器，會原樣送出',filterSlow:'這台樹莓派跑不動，會改用「精準・線性相位」',notFast:'跑不動',
@@ -217,7 +325,11 @@ jumbo:'Jumbo Frame',jumboHint:'一次送較大的封包，最大 9000。電腦�
 country:'國家或地區',countryHint:'決定可以使用的頻道',ssid:'網路',otherName:'網路名稱',otherItem:'輸入其他名稱…',chooseItem:'請選擇',password:'密碼',join:'連線',scan:'重新搜尋',forget:'忘記這個網路',forgetAsk:'忘記這個網路？',noSupport:'（不支援的加密方式）',keySaved:'已儲存，要更換時再輸入',badPassword:'密碼要 8 到 63 個英文、數字或符號',badName:'請選擇網路',
 wifiDsd:'Wi-Fi 的緩衝至少 2000 ms。DSD512 需要約 50 Mbit/s，而且電腦也用 Wi-Fi 時，資料要在空中傳兩次。聲音中斷時請改用有線、5 GHz，或降低 DSD 規格。',
 wifiStates:{'':'',loading:'正在啟動 Wi-Fi…',failed:'無法啟動 Wi-Fi，細節在紀錄裡',no_network:'請選擇網路',connecting:n=>`正在連線到 ${n}…`,address:n=>`已連上 ${n}，正在取得 IP 位址…`,connected:n=>`已連線到 ${n}`,ready:n=>`可以連上 ${n}。拔掉網路線後就會改用 Wi-Fi`,cable:n=>`已儲存 ${n}，目前使用網路線`,wrong_password:n=>`${n} 的密碼不正確`,not_found:n=>`找不到 ${n}`,restart:'重新啟動後才會生效'},
-unit:'裝置',name:'名稱',leds:'關閉指示燈',fixed:'使用固定 IP',address:'IP 位址',prefix:'子網路長度',gateway:'路由器位址',saveNet:'儲存網路設定並重新啟動',restart:'重新啟動',poweroff:'關機',defaults:'恢復預設值',update:'更新軟體',original:'恢復原始版本',log:'顯示紀錄',
+unit:'裝置',name:'名稱',leds:'關閉指示燈',fixed:'使用固定 IP',address:'IP 位址',prefix:'子網路長度',gateway:'路由器位址',saveNet:'儲存網路設定並重新啟動',restart:'重新啟動',poweroff:'關機',defaults:'恢復預設值',update:'從檔案更新',
+updates:'軟體更新',updMode:'有新版本時',updModeHint:'每天向 GitHub 查詢一次，不會傳送你的資料。自動安裝會等到 15 分鐘沒有播放才開始',updNotify:'只通知，由我安裝',updAuto:'自動安裝',updOff:'不查詢',updInstall:'下載並安裝',updCheck:'立即檢查',
+updAsk:v=>`安裝 ${v}？完成後會重新啟動，約需一兩分鐘，期間不能播放。設定會保留。`,updNow:v=>`目前是 ${v}`,updLatest:'，已是最新版本',updNew:v=>`有新版本 ${v}`,updFailed:v=>`${v} 無法在這台裝置正常執行，已恢復原本的版本。`,
+updPhases:{checking:'正在檢查…',downloading:'正在下載…',installing:'正在檢查並存到記憶卡，請勿拔電…',waiting:'已安裝，停止播放後會重新啟動'},
+updErr:{network:'連不到 GitHub，請確認這台裝置能連上網際網路',clock:'還沒取得正確時間，請確認這台裝置能連上網際網路',no_release:'GitHub 上還沒有可用的版本',signature:'下載的檔案不是由 rooNAA 的作者簽署，或內容不完整，沒有安裝',interrupted:'開始播放，所以停止下載。停止播放後可再安裝',playing:'請先停止播放，再安裝',nothing:'目前沒有新版本',does_not_run:'新版本無法在這台裝置執行，沒有安裝',room:'記憶卡空間不足，沒有安裝',busy:'正在安裝另一個版本',card:'無法寫入記憶卡，沒有安裝',no_key:'這個版本沒有更新金鑰，只能從檔案更新'},original:'恢復原始版本',log:'顯示紀錄',
 presets:{even:'平均',low:'低延遲',safe:'寬鬆',burst:'對照（成批送出）'},
 idle:'等待播放',noDac:'沒有找到 DAC',noDacHint:'請確認 DAC 已開機，並用 USB 線接到樹莓派',buffering:'緩衝中',playing:'播放中',paused:'暫停',ended:'播放完畢',offline:'連不到這台裝置',
 sender:'來源',buffered:'緩衝',avg:'平均間隔',range:'間隔範圍（1–99%）',max:'最長間隔',lost:'遺失／補送',under:'中斷',temp:'溫度',link:'網路',clock:'每秒封包',
@@ -233,7 +345,7 @@ spUp:'Upsample Spotify',spUpOn:'With the settings of the Upsampling tab, only fo
 spVol:'Spotify volume',spVolHint:'The volume is applied before upsampling',spVolApp:'Set by the Spotify app',spFixed:'Always 100? Spotify then plays at full output. Turn down the DAC or amplifier first.',spStartVol:'Spotify volume at the start',spStartHint:'After power-on, or when this is switched on again. 0 to 100',spNorm:'Volume normalization',spNormHint:'Spotify’s program evens out the volume of the songs. Nothing is changed while this is off',spNormOff:'Off',spNormQuiet:'Quiet',spNormNormal:'Normal',spNormLoud:'Loud',
 spForget:'Disconnect the Spotify account',spForgetAsk:'Disconnect this device from the Spotify account? To play again, choose this device in the Spotify app.',spRemoveAsk:'Remove the Soloist program?',spKeyAsk:'Remove the API key?',spOpen:'Open in Spotify',
 spStates:{off:'',no_program:'The Soloist program is missing. Spotify does not allow it to be part of rooNAA, so you download and upload it yourself.',no_key:'The API key is missing.',starting:'Starting…',waiting:'Ready. Choose this device in the device list of the Spotify app. If it is not there, check that both are in the same network and switch off any VPN.',ready:'Connected to a Spotify account and ready to play.',expired:'This version of Soloist has expired. Download and upload a new one.',too_old:'This version of Soloist is too old. Download and upload a new one.',failed:'Soloist cannot run. It is tried again shortly.'},spHidden:'But Soloist did not announce this device in the network. See the log.',spClock:'The right time is not known yet. Check that this device reaches the internet. It is tried again shortly.',spErr:{busy:'rooPlayer is playing, so Spotify was paused',rate:'The DAC does not support the sample rate of this song',no_device:'No DAC found',device_lost:'The DAC was disconnected',device_error:'The DAC cannot be opened'},
-upPart:n=>`Uploading… ${n}%`,upSave:'Sent. Checking it and saving it to the card…',upRead:'The browser cannot read this file. Download it again, or copy it to the desktop first',upCut:n=>`The connection broke off at ${n}%. Try again. “Show log” at the bottom may tell the reason`,upLarge:n=>`The file has ${n} MB, which is more than this device takes`,tabMain:'Settings',up:'Upsampling',upHint:'Only for PCM of 44.1 and 48 kHz, calculated by the Raspberry Pi. Other sample rates, native DSD, and audio that the computer has already upsampled go on unchanged. Spotify Connect has its own switch on the Settings tab.',upMode:'Upsample to',upOff:'Off (unchanged)',upPcm:'PCM sample rate',upPcmHint:'The next lower one if the DAC does not take it',upDsd:'DSD rate',upMod:'Modulator',upModHint:'Ultra is better at DSD64. From DSD128 on, standard 7th order measures better here, with less load',
+upPart:n=>`Uploading… ${n}%`,upSave:'Sent. Checking it and saving it to the card…',upRead:'The browser cannot read this file. Download it again, or copy it to the desktop first',upCut:n=>`The connection broke off at ${n}%. Try again. “Show log” on the Device tab may tell the reason`,upLarge:n=>`The file has ${n} MB, which is more than this device takes`,tabSource:'Sources',tabTransport:'Transport',yes:'OK',no:'Cancel',advanced:'Advanced settings',presetNone:'These are your own settings',presetBuffer:n=>`${n} ms buffer`,facts:'Details',source:'Source',up:'Upsampling',upHint:'Only for PCM of 44.1 and 48 kHz, calculated by the Raspberry Pi. Other sample rates, native DSD, and audio that the computer has already upsampled go on unchanged. Spotify Connect has its own switch on the Sources tab.',upMode:'Upsample to',upOff:'Off (unchanged)',upPcm:'PCM sample rate',upPcmHint:'The next lower one if the DAC does not take it',upDsd:'DSD rate',upMod:'Modulator',upModHint:'Ultra is better at DSD64. From DSD128 on, standard 7th order measures better here, with less load',
 sdm5:'5th order standard',sdm7:'7th order standard',ec5:'5th order Ultra',ec7:'7th order Ultra',upFilter:'Filter',filters:{'precise-linear':'Precise, linear phase','precise-min':'Precise, minimum phase','smooth-linear':'Smooth, linear phase','smooth-min':'Smooth, minimum phase','gauss-long':'Gauss, long','wide':'Precise, wide band','apodizing':'Apodizing, steep','sinc-m':'Million-tap sinc'},sincNote:'Sound starts about 1 second after play',
 upFamily:'DSD of 48 kHz sources',upFamilyHint:'Use multiples of 44.1 kHz if there is no sound or noise with 48 kHz sources',familyOwn:'Multiples of 48 kHz',familyCd:'Multiples of 44.1 kHz',upRoom:'Headroom',upRoomHint:'Lowers the volume first, so that peaks stay below the limit. At −4 dB, DSD does not compress peaks',
 speed:'Test the speed of this Raspberry Pi',speedNone:'Not tested yet. The test takes about half a minute. Stop playback first.',speedRun:'Testing, please do not play anything…',speedBusy:'Stop playback before the speed test',speedDone:n=>`The numbers are the speed of the calculation. 1 just keeps up with playback. ${n} is needed.`,speedClock:n=>`Processor clock during the test: ${n} MHz.`,boost:'Processor at 1.8 GHz',boostHint:'About a fifth faster, but hotter. Add a heatsink or a fan first. A change restarts the device and tests the speed again',boostNot:'On, but this board does not reach 1.8 GHz',boostOn:'Turn on 1.8 GHz? The Raspberry Pi gets hotter. It restarts now and playback stops.',boostOff:'Go back to 1.5 GHz? The Raspberry Pi restarts now and playback stops.',cpu_:'Processor clock',weak:' (weak supply)',tooSlow:x=>`This Raspberry Pi is too slow for this combination and will use ${x}`,tooSlowAll:'This Raspberry Pi is too slow for this modulator. Audio goes on unchanged',filterSlow:'This Raspberry Pi is too slow and will use “Precise, linear phase”',notFast:'too slow',
@@ -244,7 +356,11 @@ jumbo:'Jumbo frames',jumboHint:'Sends larger packets, up to 9000. The network ca
 country:'Country or region',countryHint:'Decides which channels are allowed',ssid:'Network',otherName:'Network name',otherItem:'Enter another name…',chooseItem:'Choose',password:'Password',join:'Connect',scan:'Search again',forget:'Forget this network',forgetAsk:'Forget this network?',noSupport:' (encryption not supported)',keySaved:'Saved. Enter one to change it',badPassword:'The password needs 8 to 63 letters, digits or symbols',badName:'Choose a network',
 wifiDsd:'With Wi-Fi, the buffer is at least 2000 ms. DSD512 needs about 50 Mbit/s, and if the computer uses Wi-Fi too, the data goes over the air twice. If the sound breaks off, use a cable, 5 GHz or a lower DSD rate.',
 wifiStates:{'':'',loading:'Starting Wi-Fi…',failed:'Wi-Fi cannot be started. See the log',no_network:'Choose a network',connecting:n=>`Connecting to ${n}…`,address:n=>`Connected to ${n}, waiting for an IP address…`,connected:n=>`Connected to ${n}`,ready:n=>`${n} can be reached. Wi-Fi takes over when the cable is unplugged`,cable:n=>`${n} is saved. The cable is in use`,wrong_password:n=>`Wrong password for ${n}`,not_found:n=>`${n} was not found`,restart:'Works after a restart'},
-unit:'Device',name:'Name',leds:'Lights off',fixed:'Fixed IP address',address:'IP address',prefix:'Prefix length',gateway:'Router address',saveNet:'Save network and restart',restart:'Restart',poweroff:'Power off',defaults:'Default settings',update:'Update software',original:'Original version',log:'Show log',
+unit:'Device',name:'Name',leds:'Lights off',fixed:'Fixed IP address',address:'IP address',prefix:'Prefix length',gateway:'Router address',saveNet:'Save network and restart',restart:'Restart',poweroff:'Power off',defaults:'Default settings',update:'Update from a file',
+updates:'Software update',updMode:'When there is a new version',updModeHint:'Asks GitHub once a day and sends nothing about you. Installing by itself begins after 15 minutes without playback',updNotify:'Only tell me',updAuto:'Install it',updOff:'Do not ask',updInstall:'Download and install',updCheck:'Check now',
+updAsk:v=>`Install ${v}? The device restarts afterwards. This takes a minute or two, without playback. The settings stay.`,updNow:v=>`This is ${v}`,updLatest:', the newest version',updNew:v=>`${v} is available`,updFailed:v=>`${v} did not work on this device. The version before is back.`,
+updPhases:{checking:'Checking…',downloading:'Downloading…',installing:'Checking it and saving it to the card. Do not unplug the device…',waiting:'Installed. The device restarts when playback stops'},
+updErr:{network:'GitHub cannot be reached. Check that this device reaches the internet',clock:'The right time is not known yet. Check that this device reaches the internet',no_release:'There is no version on GitHub yet',signature:'The download is not signed by the maker of rooNAA or is not complete. It was not installed',interrupted:'Playback began, so the download was stopped. Install it when playback has stopped',playing:'Stop playback before the installation',nothing:'There is no new version',does_not_run:'The new version cannot run on this device. It was not installed',room:'Not enough space on the card. It was not installed',busy:'Another version is being installed',card:'The card cannot be written. It was not installed',no_key:'This version has no key for updates. Update from a file'},original:'Original version',log:'Show log',
 presets:{even:'Even',low:'Low latency',safe:'Relaxed',burst:'For comparison (in bursts)'},
 idle:'Ready',noDac:'No DAC found',noDacHint:'Check that the DAC is on and connected to the Raspberry Pi by USB',buffering:'Buffering',playing:'Playing',paused:'Paused',ended:'Finished',offline:'This device cannot be reached',
 sender:'Source',buffered:'Buffer',avg:'Average interval',range:'Interval range (1–99%)',max:'Longest interval',lost:'Lost / resent',under:'Interruptions',temp:'Temperature',link:'Network',clock:'Packets per second',
@@ -259,10 +375,12 @@ try{lang=localStorage.getItem('lang')||((navigator.language||'').startsWith('zh'
 const t=k=>T[lang][k];
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
 function words(){document.documentElement.lang=lang==='zh'?'zh-Hant-TW':'en';$$('[data-t]').forEach(e=>e.textContent=t(e.dataset.t));$$('[data-label]').forEach(e=>e.setAttribute('aria-label',t(e.dataset.label)));$('#lang').textContent=t('lang');
-  $('#presets').replaceChildren(...Object.keys(PRESETS).map(k=>{const b=el('button',t('presets')[k]);b.dataset.p=k;b.onclick=()=>save({transport:PRESETS[k]});return b}));
+  $('#presets').replaceChildren(...Object.keys(PRESETS).map(k=>{const b=el('button');b.append(el('b',t('presets')[k]),el('small',t('presetBuffer')(PRESETS[k].buffer_ms)));b.dataset.p=k;b.onclick=()=>save({transport:PRESETS[k]});return b}));
   const names=new Intl.DisplayNames([lang==='zh'?'zh-Hant-TW':'en'],{type:'region'});$('#country').replaceChildren(...COUNTRIES.map(c=>{const o=el('option',names.of(c));o.value=c;return o}));
   $('#filter').replaceChildren(...Object.entries(t('filters')).map(([v,n])=>{const o=el('option',n);o.value=v;return o}))}
 let msgTimer;function say(x,keep,time){const m=$('#msg');m.textContent=x;m.classList.add('show');clearTimeout(msgTimer);if(!keep)msgTimer=setTimeout(()=>m.classList.remove('show'),time||2600)}
+// Instead of confirm(). The settings are not refreshed meanwhile, see show()
+function ask(text){return new Promise(done=>{const d=$('#ask');$('#askText').textContent=text;d.returnValue='';d.onclose=()=>done(d.returnValue==='yes');d.showModal()})}
 async function post(p,body){const r=await fetch('/api/'+p,{method:'POST',headers:{'X-RooNA':'1'},body});return r.json()}
 // With progress, and with a reason if the request itself fails
 function send(p,f){return new Promise(async done=>{const no=error=>done({ok:false,error});
@@ -277,36 +395,45 @@ const nest=(p,v)=>p.split('.').reverse().reduce((o,k)=>({[k]:o}),v);
 const value=e=>e.type==='checkbox'?e.checked:'number' in e.dataset?Number(e.value):e.type==='number'?Math.round(Number(e.value)):e.value;
 function fields(){if(!S)return;$$('[data-s]').forEach(e=>{if(dirty.has(e)||e===document.activeElement)return;const v=get(e.dataset.s);if(e.type==='checkbox')e.checked=!!v;else e.value=v||v===0?v:''});
   $$('[data-show]').forEach(e=>e.hidden=!e.dataset.show.split(' ').includes(S.transport.pacing));
-  $$('#presets button').forEach(b=>b.classList.toggle('on',Object.entries(PRESETS[b.dataset.p]).every(([k,v])=>S.transport[k]===v)));
+  $$('#presets button').forEach(b=>b.setAttribute('aria-pressed',Object.entries(PRESETS[b.dataset.p]).every(([k,v])=>S.transport[k]===v)));$('#presetNote').hidden=!!$('#presets [aria-pressed=true]');
   $$('[data-dlna]').forEach(e=>e.hidden=!S.dlna.enabled);if(S.dlna.volume==='fixed')$('#startVolume').hidden=true;
   $('#sp').hidden=!S.spotify.enabled;$('#spStart').hidden=S.spotify.volume==='fixed';
   $$('[data-screen]').forEach(e=>e.hidden=!S.screen.enabled);
   $$('[data-up]').forEach(e=>e.hidden=!e.dataset.up.split(' ').includes(S.upsampling.mode));
   netShown()}
 function netShown(){const on=$('[data-s="network.fixed"]').checked;$('#net').hidden=!on;$('#saveNet').hidden=![...dirty].some(e=>e.dataset.s.startsWith('network'))}
-$$('[data-s]').forEach(e=>e.addEventListener('change',()=>{if('hold' in e.dataset){dirty.add(e);if(e.dataset.s==='network.fixed'&&e.checked&&!$('[data-s="network.prefix"]').value)$('[data-s="network.prefix"]').value=24;netShown();return}
-  if(e.dataset.confirm&&e.dataset.confirm===e.value&&!confirm(e.dataset.ask?t(e.dataset.ask):t('confirm')[e.value])){e.blur();fields();return}
+$$('[data-s]').forEach(e=>e.addEventListener('change',async()=>{if('hold' in e.dataset){dirty.add(e);if(e.dataset.s==='network.fixed'&&e.checked&&!$('[data-s="network.prefix"]').value)$('[data-s="network.prefix"]').value=24;netShown();return}
+  if(e.dataset.confirm&&e.dataset.confirm===e.value&&!await ask(e.dataset.ask?t(e.dataset.ask):t('confirm')[e.value])){e.blur();fields();return}
   if(e.type==='number'&&(e.value===''||!isFinite(e.value))){fields();return}save(nest(e.dataset.s,value(e))).then(r=>{e.blur();fields();if(r&&e.dataset.s==='upsampling.mode'&&e.value!=='off'&&last&&!last.speeds)testSpeed()})}));
 async function testSpeed(){try{const r=await post('speedtest');say(r.ok?t('speedRun'):r.error==='busy'?t('speedBusy'):r.error)}catch(e){say(t('offline'))}}
 $('#speed').onclick=testSpeed;
 let newClock=null;
-$('#boost').onchange=async e=>{const on=e.target.checked;if(!confirm(t(on?'boostOn':'boostOff'))){e.target.checked=!on;return}try{const r=await post('boost/'+(on?'on':'off'));if(!r.ok){e.target.checked=!on;return say(t('failed')+r.error)}newClock=performance.now()/1000-last.uptime_s;say(t('restarting'),true)}catch(x){e.target.checked=!on;say(t('offline'))}};
+$('#boost').onchange=async e=>{const on=e.target.checked;if(!await ask(t(on?'boostOn':'boostOff'))){e.target.checked=!on;return}try{const r=await post('boost/'+(on?'on':'off'));if(!r.ok){e.target.checked=!on;return say(t('failed')+r.error)}newClock=performance.now()/1000-last.uptime_s;say(t('restarting'),true)}catch(x){e.target.checked=!on;say(t('offline'))}};
 function showBoost(d){const b=d.boost;$('#boostRow').hidden=!b;if(!b)return;if(newClock===null)$('#boost').checked=b.on;$('#boost').disabled=newClock!==null;$('#boostNote').textContent=t(b.on&&b.most_mhz&&b.most_mhz<1700?'boostNot':'boostHint');
   // Back after the restart: the old numbers were for the other clock
   if(newClock!==null&&performance.now()/1000-d.uptime_s>newClock+3){newClock=null;if(!d.stream)testSpeed()}}
 $('#saveNet').onclick=async()=>{const n={};$$('[data-s^="network."]').forEach(e=>n[e.dataset.s.slice(8)]=value(e));n.prefix=n.prefix||24;const r=await save({network:n},true);if(r){await post('restart');say(t('restarting'),true)}};
-$$('[data-a]').forEach(b=>b.onclick=async()=>{const a=b.dataset.a;if(!confirm(t('confirm')[a]))return;try{const r=await post(a);if(!r.ok)return say(r.error);if(a==='defaults'){S=r.settings;fields();say(t('saved'))}else say(t(a==='poweroff'?'off':'restarting'),true)}catch(e){say(t('offline'))}});
+$$('[data-a]').forEach(b=>b.onclick=async()=>{const a=b.dataset.a;if(!await ask(t('confirm')[a]))return;try{const r=await post(a);if(!r.ok)return say(r.error);if(a==='defaults'){S=r.settings;fields();say(t('saved'))}else say(t(a==='poweroff'?'off':'restarting'),true)}catch(e){say(t('offline'))}});
 $('#update').onclick=()=>$('#file').click();
-$('#file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const r=await send('update',f);say(r.ok?t('restarting'):r.error,r.ok,10000)};
+$('#file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const r=await send('update',f);say(r.ok?t('restarting'):t('updErr')[r.error]||r.error,r.ok,10000)};
+const updDo=async p=>{try{const r=await post('update/'+p);if(!r.ok)say(t('updErr')[r.error]||r.error,false,10000);else $('#updCheck').disabled=$('#updInstall').disabled=true}catch(e){say(t('offline'))}};
+$('#updCheck').onclick=()=>updDo('check');
+$('#updInstall').onclick=async()=>{if(await ask(t('updAsk')(last.update.available)))updDo('install')};
+function showUpdate(d){const u=d.update,busy=u.phase!=='idle',err=!busy&&(u.error||!u.possible&&'no_key');
+  $('#updState').textContent=(busy?t('updPhases')[u.phase]:err?t('updErr')[err]:u.available?t('updNew')(u.available):t('updNow')(d.version)+(u.checked_s!=null?t('updLatest'):''))+(!busy&&u.failed?(lang==='zh'?'。':'. ')+t('updFailed')(u.failed):'');
+  $('#updState').className=busy?'':err==='signature'||err==='does_not_run'||err==='card'?'bad':u.available&&!err?'ok':'dim';
+  $('#updBar').hidden=u.phase!=='downloading';$('#updBar i').style.width=u.progress*100+'%';
+  if(u.available){const a=el('a',t('updNew')(u.available));a.href='#';a.style.color='var(--accent)';a.onclick=e=>{e.preventDefault();go('device');$('#updates').scrollIntoView({block:'center'})};$('#sub').replaceChildren(d.version,' · ',a,' · '+d.model)}
+  $('#updInstall').hidden=!u.available;$('#updInstall').disabled=$('#update').disabled=busy;$('#updCheck').disabled=busy||!u.possible}
 const spSaid=r=>{say(r.ok?t('saved'):t('failed')+(r.error==='key'?t('spKeyBad'):t('spFiles')[/enough room/.test(r.error)?'room':r.error]||r.error),false,r.ok?0:10000);return r.ok};
 const spDo=async(p,body)=>{try{return spSaid(await post('spotify/'+p,body))}catch(e){say(t('offline'))}};
 $('#spUpload').onclick=()=>$('#spFile').click();
 $('#spFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;spSaid(await send('spotify/program',f))};
-$('#spRemove').onclick=()=>{if(confirm(t('spRemoveAsk')))spDo('program/remove')};
+$('#spRemove').onclick=async()=>{if(await ask(t('spRemoveAsk')))spDo('program/remove')};
 $('#spKeySave').onclick=async()=>{const k=$('#spKey');if(k.value.trim()&&await spDo('key',JSON.stringify({key:k.value})))k.value=''};
 $('#spKey').onkeydown=e=>{if(e.key==='Enter')$('#spKeySave').click()};
-$('#spKeyRemove').onclick=()=>{if(confirm(t('spKeyAsk')))spDo('key',JSON.stringify({key:''}))};
-$('#spForget').onclick=()=>{if(confirm(t('spForgetAsk')))spDo('forget')};
+$('#spKeyRemove').onclick=async()=>{if(await ask(t('spKeyAsk')))spDo('key',JSON.stringify({key:''}))};
+$('#spForget').onclick=async()=>{if(await ask(t('spForgetAsk')))spDo('forget')};
 function showSpotify(d){const p=d.spotify,c=d.settings.spotify,x=p.state,bad=['expired','too_old','failed'].includes(x);
   const st=$('#spState');st.textContent=p.detail==='clock'?t('spClock'):t('spStates')[x]+(p.hidden&&x==='waiting'?' '+t('spHidden'):'')+(x==='failed'&&p.detail?` (${p.detail})`:'');st.className=bad?'bad':x==='ready'||x==='waiting'?'ok':'dim';
   $('#spInfo').textContent=p.program?[p.version,p.days_left==null?'':t('spDays')(p.days_left)].filter(Boolean).join(' · '):t('spNoFile');$('#spRemove').hidden=!p.program;
@@ -327,21 +454,23 @@ function showSpeeds(d){showBoost(d);const r=d.speeds,run=d.speed_test!=null,u=d.
   if(speed(u.modulator,u.dsd)<r.needed){const best=rates.filter(n=>n<u.dsd&&speed(u.modulator,n)>=r.needed).pop();$('#dsdNote').textContent=best?t('tooSlow')('DSD'+best):t('tooSlowAll')}
   if((r.filters.find(f=>f[0]===u.filter)||[0,0])[1]<r.needed)$('#filterNote').textContent=t('filterSlow');
   const row=(...c)=>{const tr=el('tr');c.forEach(x=>tr.append(typeof x==='number'?el('td',num(x),x<r.needed?'no':''):el('td',x)));return tr};
-  $('#speeds').replaceChildren(row('',...rates.map(n=>'DSD'+n)),...MODS.map(m=>row(t(m),...rates.map(n=>speed(m,n)))))}
-function tab(up){$('#pageUp').hidden=!up;$('#pageMain').hidden=up;[['#tabMain',!up],['#tabUp',up]].forEach(([b,on])=>{$(b).setAttribute('aria-selected',on);$(b).tabIndex=on?0:-1})}
-const go=up=>{history.replaceState(null,'',up?'#up':' ');tab(up)};
-$('#tabMain').onclick=()=>go(false);$('#tabUp').onclick=()=>go(true);
-$('nav').onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){const up=$('#pageUp').hidden;go(up);$(up?'#tabUp':'#tabMain').focus()}};
-onhashchange=()=>tab(location.hash==='#up');tab(location.hash==='#up');
+  if(changed($('#speeds'),[r,lang]))$('#speeds').replaceChildren(row('',...rates.map(n=>'DSD'+n)),...MODS.map(m=>row(t(m),...rates.map(n=>speed(m,n)))))}
+// In the order in which the audio passes them
+const TABS={source:'tabSource',up:'up',dac:'dac',transport:'tabTransport',network:'link',device:'unit'};
+$('nav').append(...Object.entries(TABS).map(([k,word])=>{const b=el('button');b.id='tab-'+k;b.dataset.t=word;b.setAttribute('role','tab');b.setAttribute('aria-controls','page-'+k);$('#page-'+k).setAttribute('aria-labelledby',b.id);b.onclick=()=>go(k);return b}));
+function tab(){const now=location.hash.slice(1) in TABS?location.hash.slice(1):'source';Object.keys(TABS).forEach(k=>{const b=$('#tab-'+k);b.setAttribute('aria-selected',k===now);b.tabIndex=k===now?0:-1;$('#page-'+k).hidden=k!==now})}
+const go=k=>{history.replaceState(null,'','#'+k);tab()};
+$('nav').onkeydown=e=>{const all=$$('nav button'),i=all.indexOf(document.activeElement),to={ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:-1}[e.key];if(to==null)return;e.preventDefault();const b=all.at(to%all.length);b.click();b.focus()};
+onhashchange=tab;tab();
 const COUNTRIES='TW JP HK SG MY TH KR CN US CA GB DE FR NL IT ES SE NO DK FI CH AT BE PL AU NZ'.split(' ');
-async function restartWith(change,ask,box){if(!confirm(ask)){box.checked=!box.checked;return}if(await save(change,true)){try{await post('restart')}catch(e){}say(t('restarting'),true)}else box.checked=!box.checked}
+async function restartWith(change,text,box){if(!await ask(text)){box.checked=!box.checked;return}if(await save(change,true)){try{await post('restart')}catch(e){}say(t('restarting'),true)}else box.checked=!box.checked}
 $('#jumbo').onchange=e=>restartWith({network:{jumbo:e.target.checked},transport:{mtu:e.target.checked?9000:1500}},t('jumboAsk'),e.target);
 $('#wifi').onchange=e=>restartWith({wifi:{enabled:e.target.checked}},t('wifiAsk')(e.target.checked),e.target);
 const OTHER='\n';
 function wifiChoice(){const v=$('#ssid').value,n=(last?.wifi.networks||[]).find(x=>x.ssid===v);$('#otherRow').hidden=v!==OTHER;$('#passwordRow').hidden=!!n&&n.security==='open';$('#password').placeholder=last?.wifi_key&&v===S.wifi.ssid?t('keySaved'):''}
 $('#ssid').onchange=()=>{$('#password').value='';wifiChoice()};
 $('#scan').onclick=()=>post('wifi/scan').catch(()=>say(t('offline')));
-$('#forget').onclick=async()=>{if(confirm(t('forgetAsk'))){try{await post('wifi/forget');$('#ssid').dataset.key='';$('#ssid').value=''}catch(e){say(t('offline'))}}};
+$('#forget').onclick=async()=>{if(await ask(t('forgetAsk'))){try{await post('wifi/forget');$('#ssid').dataset.key='';$('#ssid').value=''}catch(e){say(t('offline'))}}};
 $('#join').onclick=async()=>{const v=$('#ssid').value,ssid=v===OTHER?$('#otherName').value:v,password=$('#passwordRow').hidden?'':$('#password').value;if(!ssid)return say(t('badName'));
   if(!password&&!$('#passwordRow').hidden&&v!==OTHER)return say(t('badPassword'));
   try{const r=await post('wifi',JSON.stringify({ssid,password}));if(!r.ok)return say(r.error==='password'?t('badPassword'):r.error==='ssid'?t('badName'):r.error);$('#password').value='';say(t('saved'))}catch(e){say(t('offline'))}};
@@ -355,34 +484,42 @@ function showNetwork(d){const w=d.wifi,on=d.settings.wifi.enabled;if(document.ac
   const sel=$('#ssid'),opts=[['',t('chooseItem')],...list,[OTHER,t('otherItem')]],key=JSON.stringify(opts);
   if(sel.dataset.key!==key&&document.activeElement!==sel){const v=sel.dataset.key?sel.value:name;sel.dataset.key=key;sel.replaceChildren(...opts.map(([v,n,no])=>{const o=el('option',n);o.value=v;o.disabled=!!no;return o}));sel.value=v;if(sel.selectedIndex<0)sel.value=name}
   wifiChoice()}
+// Most answers bring nothing new; then the page is left as it is
+const changed=(e,x)=>{const k=JSON.stringify(x);if(e.dataset.shown===k)return false;e.dataset.shown=k;return true};
 const time=v=>`${Math.floor(v/60)}:${String(Math.floor(v%60)).padStart(2,'0')}`;
 let before=null;
 function showSong(n){$('#song').hidden=!n||!(n.title||n.artist||n.cover);if(!n)return;
   const put=(id,x)=>{const e=$(id);if(e.textContent!==x)e.textContent=x;e.hidden=!x};
-  put('#songTitle',n.title);put('#songArtist',n.artist);put('#songAlbum',n.album===n.title?'':n.album);put('#songFormat',[n.format,n.output].filter(Boolean).join(' → '));
-  const img=$('#cover img'),src=n.cover?'/api/cover/'+n.cover:'';if(!n.waiting&&(img.getAttribute('src')||'')!==src){if(src)img.src=src;else{img.removeAttribute('src');img.hidden=true}}
-  $('#songBar').hidden=!n.duration_s;$('#songBar i').style.width=n.duration_s?Math.min(100,n.position_s/n.duration_s*100)+'%':'0';
+  put('#songTitle',n.title);put('#songArtist',n.artist);put('#songAlbum',n.album===n.title?'':n.album);$('#songTitle').className=n.title.length>42?'long':'';
+  const img=$('#cover img'),src=n.cover?'/api/cover/'+n.cover:'';if(!n.waiting&&(img.getAttribute('src')||'')!==src){if(src)img.src=src;else{img.removeAttribute('src');img.hidden=true;tint(290,1)}}
+  $('#songPlace').hidden=!n.duration_s&&!n.position_s;$('#songBar').hidden=!n.duration_s;$('#songBar i').style.width=n.duration_s?Math.min(100,n.position_s/n.duration_s*100)+'%':'0';
   const [a,b]=$$('#songTime span');a.textContent=time(n.position_s);b.textContent=n.duration_s?time(n.duration_s):''}
-$('#cover img').onload=e=>{e.target.hidden=false};$('#cover img').onerror=e=>{e.target.hidden=true};
-function show(d){last=d;$('#title').textContent=d.settings.name;$('#sub').textContent=`${d.model} · ${d.version}`;
-  const s=d.stream,p=d.playing;let head,detail='';
-  if(!d.device){head=t('noDac');detail=t('noDacHint')}
-  else if(s){const f=s.dsd?dsdName(s.rate):`PCM ${khz(s.rate)} / ${s.bits} bit`;head=`${t(s.state)} · ${f}`;detail=p?`${d.device.name} · ${p.device_format} ${p.dop?'DoP ':''}${khz(p.rate)} · ${d.gain<65536&&!s.dsd?t('volume')(Math.round((d.gain?20*Math.log10(d.gain/65536):-99)*2)/2):s.upsampling?'':t(p.exact?'exact':'inexact')}`.replace(/ · $/,''):d.device.name}
-  else{head=t('idle');detail=d.device.name}
-  const n=d.dlna,own=s&&s.origin==='dlna';
-  if(own&&d.device){const f=n.source_dsd?dsdName(n.source_rate):`${(n.codec||'').toUpperCase()} ${khz(s.rate)}${/^(flac|alac|pcm|lpcm)$/i.test(n.codec)?` / ${s.bits} bit`:''}`;
-    head=`${t(s.state)} · ${[n.title,n.artist].filter(Boolean).join(' · ')||'DLNA'}`;
-    detail=[f,p&&`${p.device_format} ${p.dop?'DoP ':''}${khz(p.rate)}`,n.source_dsd&&!s.dsd&&t('asPcm'),n.mute?t('muted'):n.volume<100?t('volumeOf')(n.volume):p&&!s.upsampling&&(!n.source_dsd||s.dsd)&&t(p.exact?'exact':'inexact')].filter(Boolean).join(' · ')}
-  else if(!s&&n.error&&d.device)detail=t('dlnaErr')[n.error.code]||n.error.detail;
-  const sp=s&&s.origin==='spotify';
-  if(sp&&d.device){head=`${t(s.state)} · Spotify Connect`;detail=[p&&`${p.device_format} ${p.dop?'DoP ':''}${khz(p.rate)}`,t('volumeOf')(d.settings.spotify.volume==='fixed'?100:d.spotify.volume??0)].filter(Boolean).join(' · ')}
-  else if(!s&&d.spotify.error&&d.device)detail=t('spErr')[d.spotify.error]||d.spotify.error;
-  const up=s&&s.upsampling;
-  if(up)detail=[t('upTo')(up.dsd?dsdName(up.rate):'PCM '+khz(up.rate)),t('filters')[up.filter],up.modulator&&t(up.modulator),detail].filter(Boolean).join(' · ')+(up.too_slow?'。'+t('upSlow'):'');
-  else if(s&&d.device&&(!sp||d.settings.spotify.upsampling)&&d.settings.upsampling.mode!=='off'&&(s.dsd||!SOURCE_RATES.includes(s.rate)))detail+=' · '+t('upUntouched');
-  showSong(d.now);$('#noScreen').hidden=!!d.screen;$('#screenSize').textContent=d.screen?d.screen.join(' × '):'';
-  $('#now').textContent=head;$('#now').className='now'+(d.device?'':' bad');$('#detail').textContent=detail;
-  $('#fill').style.width=s?Math.min(100,s.buffer_ms/(own?8000:sp?2000:Math.max(d.settings.transport.buffer_ms,d.wifi_active?2000:0))*100)+'%':'0';
+// The hue of the cover, as a mean of its colours in Oklab
+function hue(img){let a=0,b=0;const n=16,c=document.createElement('canvas');c.width=c.height=n;const x=c.getContext('2d');x.drawImage(img,0,0,n,n);const d=x.getImageData(0,0,n,n).data;
+  for(let i=0;i<d.length;i+=4){const [r,g,u]=[0,1,2].map(k=>(d[i+k]/255)**2.2),l=Math.cbrt(.4122*r+.5363*g+.0515*u),m=Math.cbrt(.2119*r+.6807*g+.1074*u),s=Math.cbrt(.0883*r+.2817*g+.63*u);a+=1.978*l-2.4286*m+.4506*s;b+=.0259*l+.7828*m-.8087*s}
+  tint(Math.atan2(b,a)*180/Math.PI,Math.min(1,Math.hypot(a,b)/(n*n)/.04))}
+const tint=(h,c)=>{$('#panel').style.setProperty('--h',h.toFixed(0));$('#panel').style.setProperty('--c',c.toFixed(2))};
+$('#cover img').onload=e=>{e.target.hidden=false;try{hue(e.target)}catch(x){tint(290,1)}};$('#cover img').onerror=e=>{e.target.hidden=true;tint(290,1)};
+// Where the audio comes from, what happens to it here, and what the DAC gets
+function showPath(d){const s=d.stream,p=d.playing,n=d.dlna,up=s&&s.upsampling,set=d.settings,dlna=s&&s.origin==='dlna',sp=s&&s.origin==='spotify',list=x=>x.filter(Boolean).join(' · ');
+  const kind=x=>x?'DSD':'PCM',lossless=/^(flac|alac|pcm|lpcm)$/i.test(n.codec);
+  const source=!s?['–',t('source'),list(['Roo Bridge',set.dlna.enabled&&'DLNA',set.spotify.enabled&&'Spotify Connect'])]:
+    dlna?[kind(n.source_dsd),'DLNA',list([n.source_dsd?dsdName(n.source_rate):`${(n.codec||'').toUpperCase()} ${khz(s.rate)}${lossless?` / ${s.bits} bit`:''}`,n.source_dsd&&!s.dsd&&t('asPcm')])]:
+    [kind(s.dsd),sp?'Spotify Connect':d.sender?d.sender.name:'Roo Bridge',!sp&&d.now&&d.now.format||(s.dsd?dsdName(s.rate):`PCM ${khz(s.rate)} / ${s.bits} bit`)];
+  const u=set.upsampling,wanted=u.mode!=='off'&&(!sp||set.spotify.upsampling),how=(filter,mod)=>[t('filters')[filter],mod&&t(mod)];
+  const middle=up?[kind(up.dsd),t('upTo')(up.dsd?dsdName(up.rate):'PCM '+khz(up.rate)),up.too_slow?t('upSlow'):list(how(up.filter,up.modulator)),up.too_slow]:
+    s||!wanted?['–',t('up'),t(wanted?'upUntouched':'upOff')]:[kind(u.mode==='dsd'),t('up'),list([u.mode==='dsd'?'DSD'+u.dsd:'PCM '+(44.1*u.pcm)+' / '+48*u.pcm+' kHz',...how(u.filter,u.mode==='dsd'&&u.modulator)])];
+  const volume=dlna?n.mute?t('muted'):n.volume<100&&t('volumeOf')(n.volume):sp?t('volumeOf')(set.spotify.volume==='fixed'?100:d.spotify.volume??0):s&&d.gain<65536&&!s.dsd&&t('volume')(Math.round((d.gain?20*Math.log10(d.gain/65536):-99)*2)/2);
+  const native=x=>t('native').replace('DSD',dsdName(x)),most=x=>Math.max(...x.filter(r=>!(r%44100)));
+  const bits=p&&(p.dop?16:+(/U(\d+)/.exec(p.device_format)||[0,32])[1]),form=p&&(p.dop||p.native_dsd?[p.dop?'DoP '+dsdName(p.rate*bits):native(p.rate*bits),`${p.device_format} ${khz(p.rate)}`]:[`PCM ${khz(p.rate)}`,p.device_format]);
+  const out=!d.device?['DAC',t('noDac'),t('noDacHint'),true]:['DAC',d.device.name,p&&s?list([...form,volume,!volume&&!up&&!sp&&!(dlna&&n.source_dsd&&!s.dsd)&&t(p.exact?'exact':'inexact')]):d.caps?list([d.caps.pcm_rates.length&&'PCM '+Math.max(...d.caps.pcm_rates)/1000+' kHz',d.caps.dsd_native.length?native(most(d.caps.dsd_native)):d.caps.dsd_dop.length&&'DoP '+dsdName(most(d.caps.dsd_dop))]):''];
+  const rows=[source,middle,out],on=s&&s.state==='playing';if(changed($('#path'),[rows,on,!!up]))$('#path').replaceChildren(...rows.map(([k,b,x,bad],i)=>{const li=el('li',null,[on&&(i!==1||up)?'on':'',bad?'bad':''].join(' ').trim()),w=el('span');w.append(el('b',b),el('small',x));li.append(el('i',k),w);return li}))}
+function show(d){last=d;$('#title').textContent=d.settings.name;$('#sub').textContent=`${d.version} · ${d.model}`;
+  const s=d.stream,own=s&&s.origin==='dlna',sp=s&&s.origin==='spotify',up=s&&s.upsampling,n=d.dlna,put=(id,x)=>{if($(id).textContent!==x)$(id).textContent=x};
+  put('#now',!d.device?t('noDac'):s?t(s.state):t('idle'));$('#now').className='now'+(!d.device?' bad':s&&s.state==='playing'?' on':'');
+  put('#detail',s||!d.device?'':n.error?t('dlnaErr')[n.error.code]||n.error.detail:d.spotify.error?t('spErr')[d.spotify.error]||d.spotify.error:'');
+  showSong(d.now);$('#idle').hidden=!$('#song').hidden;showPath(d);
+  $('#fill').style.width=s?Math.min(100,s.buffer_ms/(own?8000:sp?2000:Math.max(d.settings.transport.buffer_ms,d.wifi_active?2000:0))*100)+'%':'0';$('#fill').parentNode.hidden=!s;
   const g=[];const add=(k,v)=>g.push([t(k),v]);
   if(d.sender)add('sender',`${d.sender.name} (${d.sender.ip})`);
   if(own){g.push(['DLNA',n.controller||'']);add('position',time(n.position_s)+(n.duration_s?' / '+time(n.duration_s):''));add('buffered',(s.buffer_ms/1000).toFixed(1)+' s');add('under',s.underruns+d.xruns)}
@@ -393,15 +530,24 @@ function show(d){last=d;$('#title').textContent=d.settings.name;$('#sub').textCo
   if(up){if(up.load)add('upLoad',Math.round(up.load*100)+' %');if(up.limited)add('upLimited',up.limited)}
   if(d.wifi_active)add('link','Wi-Fi'+(d.wifi.speed?` ${d.wifi.speed} Mbit/s`:''));else if(d.speed>0)add('link',d.speed+' Mbit/s');if(d.temperature)add('temp',d.temperature.toFixed(0)+' °C'+(d.throttled?t('throttled'):''));
   if(d.clock_mhz)add('cpu_',d.clock_mhz+' MHz'+(d.weak_supply?t('weak'):''));
-  $('#stats').replaceChildren(...g.map(([k,v])=>{const e=el('div');e.append(el('small',k),document.createTextNode(v));return e}));
+  put('#brief',[t('facts'),s&&`${t('buffered')} ${own||sp?(s.buffer_ms/1000).toFixed(1)+' s':s.buffer_ms.toFixed(0)+' ms'}`,s&&`${t('under')} ${s.underruns+d.xruns}`,d.temperature&&d.temperature.toFixed(0)+' °C'+(d.throttled?t('throttled'):'')].filter(Boolean).join(' · '));
+  $('#more').hidden=!g.length;if(changed($('#stats'),g.map(x=>x[0])))$('#stats').replaceChildren(...g.map(([k])=>{const e=el('div');e.append(el('dt',k),el('dd'));return e}));$$('#stats dd').forEach((e,i)=>{if(e.textContent!==String(g[i][1]))e.textContent=g[i][1]});
+  // The person is being asked about a change: nothing may be put back now
+  if($('#ask').open)return;
   const c=d.caps,rows=[];if(d.device&&c){const u=[d.device.usb_id,d.device.firmware&&`${t('fw')} ${d.device.firmware}`].filter(Boolean).join(' · ');rows.push([d.device.name,u]);
     rows.push([t('pcm'),c.pcm_rates.length?c.pcm_rates.map(r=>r/1000).join(' / ')+' kHz, '+t('bits')(c.pcm_bits):t('none')],[t('native'),c.dsd_native.map(dsdName).join(' / ')||t('none')],[t('dop'),c.dsd_dop.map(dsdName).join(' / ')||t('none')])}
-  $('#caps').replaceChildren(...rows.map(r=>{const tr=el('tr');tr.append(el('td',r[0]),el('td',r[1]));return tr}));
+  if(changed($('#caps'),rows))$('#caps').replaceChildren(...rows.map(r=>{const tr=el('tr');tr.append(el('td',r[0]),el('td',r[1]));return tr}));
   const sel=$('#cards'),opts=[['',t('first')],...d.cards.filter(x=>x.usb_id).map(x=>[x.usb_id,x.name])],key=JSON.stringify(opts);
   if(sel.dataset.key!==key){sel.dataset.key=key;sel.replaceChildren(...opts.map(([v,n])=>{const o=el('option',n);o.value=v;return o}))}
   $('#mtuHint').textContent=t('mtuHint')(d.max_mtu);$('[data-s="transport.mtu"]').max=d.max_mtu;
-  S=d.settings;fields();showSpeeds(d);showSpotify(d);showNetwork(d)}
-async function tick(){try{const r=await fetch('/api/status',{signal:AbortSignal.timeout(3000)});show(await r.json());$('#msg').textContent===t('restarting')&&$('#msg').classList.remove('show')}catch(e){$('#now').textContent=t('offline');$('#now').className='now bad'}setTimeout(tick,document.hidden?5000:1000)}
+  $('#noScreen').hidden=!!d.screen;$('#screenSize').textContent=d.screen?d.screen.join(' × '):'';
+  S=d.settings;fields();showSpeeds(d);showSpotify(d);showNetwork(d);showUpdate(d)}
+// Nothing is asked for while nobody looks, except to see the end of a restart
+let timer,asked=false;
+async function tick(){clearTimeout(timer);if(asked)return;asked=true;let quiet=false;try{const r=await fetch('/api/status',{signal:AbortSignal.timeout(3000)}),d=await r.json();quiet=!d.stream&&d.speed_test==null;show(d);$('#msg').textContent===t('restarting')&&$('#msg').classList.remove('show')}catch(e){$('#now').textContent=t('offline');$('#now').className='now bad'}
+  asked=false;if(!document.hidden)timer=setTimeout(tick,quiet?2000:1000);else if(newClock!==null)timer=setTimeout(tick,5000)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()});
+try{const m=$('#more');m.open=(localStorage.getItem('more')||(innerWidth<1000?'0':'1'))==='1';m.ontoggle=()=>localStorage.setItem('more',m.open?'1':'0')}catch(e){}
 words();tick();
 </script>
 </body>

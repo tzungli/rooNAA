@@ -11,10 +11,6 @@ use serde_json::{json, Value};
 use crate::settings::Settings;
 use crate::{audio, dlna, dsp, locked, log, net, now_us, system, App, Origin};
 
-const PAGE: &str = include_str!("../web/index.html");
-const ICON: &str = include_str!("../web/icon.svg");
-/// Simpler, because a browser tab shows it at 16 pixels.
-const TAB_ICON: &str = include_str!("../web/favicon.svg");
 const FONT_LICENSE: &str = "\n\nThe screen uses Noto Sans CJK TC, (c) 2014-2021 Adobe (http://www.adobe.com/), reduced to what the screen needs:\n\n";
 const DRIVER_SOURCE: &[u8] = include_bytes!("../extras/built/genet-jumbo-source.tar.xz");
 const MAX_BODY: usize = 64 << 20;
@@ -24,6 +20,57 @@ const MAX_SOLOIST: usize = 160 << 20;
 const SOLOIST_PATH: &str = "/api/spotify/program";
 const UPNP: &str = "/upnp/";
 const MAX_COMMAND: usize = 1 << 20;
+
+/// A part of the page that only another version changes. build.rs has compressed it, and a browser
+/// that has it already gets only a short answer.
+struct Asset {
+    path: &'static str,
+    kind: &'static str,
+    plain: &'static [u8],
+    gzip: &'static [u8],
+    tag: &'static str,
+}
+
+macro_rules! asset {
+    ($path:literal, $kind:literal, $file:literal) => {
+        Asset {
+            path: $path,
+            kind: $kind,
+            plain: include_bytes!(concat!("../web/", $file)),
+            gzip: include_bytes!(concat!(env!("OUT_DIR"), "/", $file, ".gz")),
+            tag: include_str!(concat!(env!("OUT_DIR"), "/", $file, ".tag")),
+        }
+    };
+}
+
+static ASSETS: [Asset; 3] = [
+    asset!("/", "text/html; charset=utf-8", "index.html"),
+    asset!("/icon.svg", "image/svg+xml", "icon.svg"),
+    // Simpler, because a browser tab shows it at 16 pixels
+    asset!("/favicon.svg", "image/svg+xml", "favicon.svg"),
+];
+
+impl Asset {
+    fn send(&self, r: &Request, mut socket: TcpStream) -> std::io::Result<()> {
+        let header = |name: &str| r.headers.iter().find(|h| h.0 == name).map_or("", |h| h.1.as_str());
+        let known = header("if-none-match").contains(self.tag);
+        let gzip = header("accept-encoding").split(',').any(|e| e.trim() == "gzip");
+        let body: &[u8] = match (known, gzip) {
+            (true, _) => &[],
+            (_, true) => self.gzip,
+            _ => self.plain,
+        };
+        let mut head = format!(
+            "HTTP/1.1 {}\r\nContent-Type: {}\r\nETag: {}\r\nCache-Control: no-cache\r\nVary: Accept-Encoding\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n",
+            if known { "304 Not Modified" } else { "200 OK" }, self.kind, self.tag
+        );
+        if !known {
+            head += &format!("Content-Length: {}\r\n{}", body.len(), if gzip { "Content-Encoding: gzip\r\n" } else { "" });
+        }
+        socket.write_all((head + "\r\n").as_bytes())?;
+        socket.write_all(body)
+    }
+}
 
 struct Request {
     method: String,
@@ -139,7 +186,7 @@ fn status(app: &App) -> Value {
         "dlna": app.dlna_status(), "spotify": app.spotify_status(), "now": app.now.status(), "screen": app.screen.size(),
         "xruns": app.xruns.load(Ordering::Relaxed), "bad_packets": app.bad_packets.load(Ordering::Relaxed),
         "speeds": *locked(&app.speeds), "speed_test": app.speed_test.progress(),
-        "throttled": system::throttled(), "weak_supply": system::weak_supply(), "clock_mhz": system::clock_mhz(), "boost": system::boost(&app.model), "settings": shown(&locked(&app.settings)),
+        "throttled": system::throttled(), "weak_supply": system::weak_supply(), "clock_mhz": system::clock_mhz(), "boost": system::boost(&app.model), "update": app.update.status(), "settings": shown(&locked(&app.settings)),
     })
 }
 
@@ -226,7 +273,10 @@ fn act(app: &Arc<App>, path: &str, body: &[u8]) -> Option<Result<Value, String>>
         Ok(json!({ "ok": true }))
     };
     let install = |program: Option<&[u8]>| {
-        system::install_update(program).map_err(|e| format!("card: {e}"))?;
+        match program {
+            Some(p) => app.place_version(p, true)?,
+            None => app.place_original()?,
+        }
         log!("another version was installed");
         restart(false)
     };
@@ -261,6 +311,8 @@ fn act(app: &Arc<App>, path: &str, body: &[u8]) -> Option<Result<Value, String>>
         "/api/spotify/key" => app.spotify_set_key(body),
         "/api/spotify/forget" => app.spotify_forget(),
         "/api/update" => system::unpack_update(body).map_err(String::from).and_then(|p| install(Some(p))),
+        "/api/update/check" => app.update_check(),
+        "/api/update/install" => app.update_install(),
         "/api/original" => install(None),
         _ => return None,
     })
@@ -291,6 +343,9 @@ fn answer(app: &Arc<App>, mut socket: TcpStream) -> std::io::Result<()> {
         socket.write_all(head.as_bytes())?;
         return socket.write_all(&c.data);
     }
+    if let Some(a) = ASSETS.iter().find(|a| a.path == path && r.method == "GET" && is_own_host(&r.host)) {
+        return a.send(&r, socket);
+    }
     if r.method == "GET" && path == "/source/genet-jumbo.tar.xz" && is_own_host(&r.host) {
         // The licence of Linux asks for the source of the changed driver
         let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/x-xz\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", DRIVER_SOURCE.len());
@@ -299,9 +354,6 @@ fn answer(app: &Arc<App>, mut socket: TcpStream) -> std::io::Result<()> {
     }
     let (code, kind, body) = match (r.method.as_str(), path) {
         _ if !is_own_host(&r.host) => ("403 Forbidden", text, "unknown host name".to_string()),
-        ("GET", "/") => ("200 OK", "text/html; charset=utf-8", PAGE.to_string()),
-        ("GET", "/icon.svg") => ("200 OK", "image/svg+xml", ICON.to_string()),
-        ("GET", "/favicon.svg") => ("200 OK", "image/svg+xml", TAB_ICON.to_string()),
         ("GET", "/licenses") => {
             let parts = [include_str!("../LICENSES-program.txt"), FONT_LICENSE, include_str!("../assets/OFL.txt"), include_str!("../extras/LICENSES.txt"), "\n\n\n", &crate::spotify::program::licenses()];
             ("200 OK", text, parts.concat())
@@ -356,6 +408,15 @@ mod tests {
     fn foreign_names_are_refused() {
         assert!(["192.168.1.5", "192.168.1.5:8080", "rooNAA.local", "localhost:80"].iter().all(|h| is_own_host(h)));
         assert!(["", "evil.example", "192.168.1.5.evil.example:80", "local"].iter().all(|h| !is_own_host(h)));
+    }
+
+    #[test]
+    fn the_page_is_the_same_when_compressed() {
+        for a in &ASSETS {
+            let mut back = Vec::new();
+            flate2::read::GzDecoder::new(a.gzip).read_to_end(&mut back).unwrap();
+            assert_eq!(back, a.plain);
+        }
     }
 
     #[test]

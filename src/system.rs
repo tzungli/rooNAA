@@ -46,8 +46,9 @@ fn remount(card: Card) {
 ///
 /// First the new files are written beside the old ones, then they take their names. Without
 /// `Card::InOrder` the old file could already be gone on the card before the new one has its name.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn store(files: &[(&str, Option<&[u8]>)]) -> std::io::Result<()> {
-    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = crate::locked(&ONE_AT_A_TIME);
     let part = |name: &str| data_dir().join(format!("{name}.new"));
     // One sector is written completely or not at all. This is the safest way for the start settings,
@@ -217,6 +218,8 @@ pub fn small_segments(l: std::net::TcpListener) -> std::net::TcpListener {
     l
 }
 
+/// 64-bit ARM, or the computer on which the tests run.
+const MACHINE: u8 = if cfg!(target_arch = "aarch64") { 0xB7 } else { 62 };
 const UPDATE_MAGIC: &[u8] = b"ROONA-UPDATE-1\n\0";
 
 /// Checks an update file and returns the program in it.
@@ -230,16 +233,75 @@ pub fn unpack_update(file: &[u8]) -> Result<&[u8], &'static str> {
     if num(UPDATE_MAGIC.len()) as usize != program.len() || num(UPDATE_MAGIC.len() + 4) != crate::wire::crc32(program) {
         return Err("the file is damaged");
     }
-    // An ELF program for 64-bit ARM
-    if &program[..5] != b"\x7fELF\x02" || program[18] != 0xB7 {
+    // An ELF program for this processor
+    if &program[..5] != b"\x7fELF\x02" || program[18] != MACHINE {
         return Err("not a program for this device");
     }
     Ok(program)
 }
 
-/// `None` goes back to the program that came with the card image.
-pub fn install_update(program: Option<&[u8]>) -> std::io::Result<()> {
-    store(&[("roona.bin", program)])
+const PROGRAM: &str = "roona.bin";
+const OLD_PROGRAM: &str = "roona.old";
+const UPDATE_RECORD: &str = "update.json";
+
+/// The record has to be there first: without it, nobody would watch the new version. `None` goes back to
+/// the program that came with the card image.
+pub fn place_program(program: Option<&[u8]>, record: &[u8]) -> std::io::Result<()> {
+    store(&[(UPDATE_RECORD, Some(record)), (PROGRAM, program)])
+}
+
+pub fn load_update_record() -> Option<String> {
+    fs::read_to_string(data_dir().join(UPDATE_RECORD)).ok()
+}
+
+pub fn save_update_record(record: &[u8]) -> std::io::Result<()> {
+    store(&[(UPDATE_RECORD, Some(record))])
+}
+
+/// Copies the present program, for the case that the next one does not work. `false` if it is the one of
+/// the card image, which stays anyway. An error if there is no room for the copy and the next one.
+pub fn keep_old_program(next: u64) -> std::io::Result<bool> {
+    forget_old_program()?;
+    let path = data_dir().join(PROGRAM);
+    let present = if path.exists() { Some(fs::read(path)?) } else { None };
+    room(present.as_ref().map_or(0, |p| p.len() as u64) + next + (1 << 20))?;
+    if present.is_some() {
+        store(&[(OLD_PROGRAM, present.as_deref())])?;
+    }
+    Ok(present.is_some())
+}
+
+pub fn forget_old_program() -> std::io::Result<()> {
+    if data_dir().join(OLD_PROGRAM).exists() { store(&[(OLD_PROGRAM, None)]) } else { Ok(()) }
+}
+
+/// Puts the kept program in its place again, or leaves that to the one of the card image.
+pub fn take_back_program(kept: bool) -> std::io::Result<()> {
+    let _guard = crate::locked(&ONE_AT_A_TIME);
+    let (old, path) = (data_dir().join(OLD_PROGRAM), data_dir().join(PROGRAM));
+    remount(Card::InOrder);
+    let result = (|| {
+        if kept && old.exists() {
+            fs::rename(old, path)?;
+        } else if path.exists() {
+            fs::remove_file(path)?;
+        }
+        fs::File::open(data_dir())?.sync_all()
+    })();
+    unsafe { libc::sync() };
+    remount(Card::ReadOnly);
+    result
+}
+
+/// `true` if the program of the card image runs although there is another one, because the start script gave
+/// that one up.
+pub fn is_fallback() -> bool {
+    on_device() && std::env::current_exe().is_ok_and(|p| p.starts_with("/bin")) && data_dir().join(PROGRAM).exists()
+}
+
+/// In memory.
+pub fn scratch_dir() -> PathBuf {
+    if on_device() { PathBuf::from("/run") } else { std::env::temp_dir() }
 }
 
 const SOLOIST: &str = "soloist.tgz";
@@ -277,10 +339,14 @@ pub fn save_soloist_session(session: Option<&[u8]>) -> std::io::Result<()> {
 
 /// Leaves enough free for the next update of this device.
 fn room_for(bytes: u64) -> std::io::Result<()> {
-    const SPARE: u64 = 40 << 20;
+    const SPARE: u64 = 64 << 20;
+    room(bytes + SPARE)
+}
+
+fn room(bytes: u64) -> std::io::Result<()> {
     let dir = CString::new(data_dir().to_string_lossy().as_bytes()).map_err(std::io::Error::other)?;
     let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::statvfs(dir.as_ptr(), &mut s) } == 0 && (s.f_bavail as u64 * s.f_frsize as u64) < bytes + SPARE {
+    if unsafe { libc::statvfs(dir.as_ptr(), &mut s) } == 0 && (s.f_bavail as u64 * s.f_frsize as u64) < bytes {
         return Err(std::io::Error::other("there is not enough room"));
     }
     Ok(())
@@ -675,14 +741,14 @@ mod tests {
     fn only_complete_updates_for_this_device_are_accepted() {
         let mut program = b"\x7fELF\x02".to_vec();
         program.resize(100, 0);
-        program[18] = 0xB7;
+        program[18] = MACHINE;
         let pack = |p: &[u8]| [UPDATE_MAGIC, &(p.len() as u32).to_le_bytes(), &crate::wire::crc32(p).to_le_bytes(), p].concat();
         let good = pack(&program);
         assert_eq!(unpack_update(&good), Ok(&program[..]));
         let mut bad = good.clone();
         *bad.last_mut().unwrap() = 1;
         assert!(unpack_update(&bad).is_err() && unpack_update(&good[..60]).is_err() && unpack_update(b"").is_err());
-        program[18] = 62;
+        program[18] = 3;
         assert!(unpack_update(&pack(&program)).is_err());
     }
 }
