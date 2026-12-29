@@ -2,7 +2,7 @@
 # only thing they share is the protocol in PROTOCOL.md.
 [package]
 name = "roona"
-version = "0.6.4"
+version = "0.6.5"
 edition = "2021"
 
 [workspace]
