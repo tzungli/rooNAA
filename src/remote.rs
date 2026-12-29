@@ -29,6 +29,7 @@ fn name(o: Origin) -> &'static str {
         Origin::Bridge => "bridge",
         Origin::Dlna => "dlna",
         Origin::Spotify => "spotify",
+        Origin::Local => "local",
     }
 }
 
@@ -39,6 +40,7 @@ impl App {
             Origin::Bridge => self.sender_actions(),
             Origin::Dlna => Some(self.dlna_actions()),
             Origin::Spotify => Some(self.spotify_actions()),
+            Origin::Local => Some(self.local_actions()),
         }
     }
 
@@ -46,7 +48,7 @@ impl App {
     fn controlled(&self) -> Option<Origin> {
         let playing = locked(&self.stream).as_ref().map(|a| a.from);
         playing.or_else(|| self.now.shown().map(|s| s.origin)).or_else(|| {
-            [Origin::Bridge, Origin::Spotify, Origin::Dlna].into_iter().find(|o| self.actions_of(*o).is_some_and(|a| !a.is_empty()))
+            [Origin::Bridge, Origin::Local, Origin::Spotify, Origin::Dlna].into_iter().find(|o| self.actions_of(*o).is_some_and(|a| !a.is_empty()))
         })
     }
 
@@ -62,6 +64,7 @@ impl App {
         match from {
             Origin::Bridge => self.ask_sender(action),
             Origin::Spotify => self.spotify_control(action),
+            Origin::Local => self.local_control(action)?,
             Origin::Dlna => match action {
                 // The app keeps the list to itself, so this is the beginning of the song
                 Action::Previous => self.dlna_seek(0.0),

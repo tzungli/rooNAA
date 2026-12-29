@@ -7,6 +7,7 @@ mod dlna;
 mod dsp;
 mod https;
 mod link;
+mod local;
 mod mdns;
 mod net;
 mod network;
@@ -76,6 +77,7 @@ pub enum Origin {
     Bridge,
     Dlna,
     Spotify,
+    Local,
 }
 
 /// An open stream and everything that belongs to it.
@@ -130,6 +132,7 @@ pub struct App {
     pub rescan: AtomicBool,
     pub dlna: dlna::Dlna,
     pub spotify: spotify::Spotify,
+    pub local: local::Local,
     pub now: now::Now,
     pub screen: screen::Screen,
     /// How fast this device can calculate, if that was measured.
@@ -195,6 +198,7 @@ impl App {
             Origin::Bridge => &self.gain,
             Origin::Dlna => &self.dlna.gain,
             Origin::Spotify => &self.spotify.sink.gain,
+            Origin::Local => &self.local.gain,
         }
     }
 
@@ -224,7 +228,7 @@ fn main() {
     std::panic::set_hook(Box::new(move |p| {
         report(p);
         log!("{p}");
-        if !matches!(std::thread::current().name(), Some("dlna-decode" | "cover" | "screen")) {
+        if !matches!(std::thread::current().name(), Some("dlna-decode" | "local-play" | "cover" | "screen")) {
             std::process::abort();
         }
     }));
@@ -244,6 +248,7 @@ fn main() {
         max_mtu,
         dlna: dlna::Dlna::new(settings.dlna.start_volume),
         spotify: Default::default(),
+        local: Default::default(),
         now: Default::default(),
         screen: Default::default(),
         settings: Mutex::new(settings),
@@ -275,6 +280,8 @@ fn main() {
     start("dlna-events", Box::new(dlna::upnp::send_events));
     start("dlna-search", Box::new(move |a| dlna::upnp::announce(a, web_port)));
     start("spotify", Box::new(spotify::supervise));
+    start("local-play", Box::new(local::supervise));
+    start("local-watch", Box::new(local::watch));
     start("now", Box::new(now::follow));
     start("cover", Box::new(now::load));
     start("screen", Box::new(screen::run));

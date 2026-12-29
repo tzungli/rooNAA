@@ -1,8 +1,8 @@
 //! Plays what control apps on the network ask for (UPnP AV / DLNA). In contrast to Roo Bridge, this
 //! device fetches and decodes the files itself, and puts the audio into the same kind of stream.
 
-mod decode;
-mod dsd;
+pub(crate) mod decode;
+pub(crate) mod dsd;
 pub mod http;
 pub mod upnp;
 mod xml;

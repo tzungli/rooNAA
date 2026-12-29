@@ -19,6 +19,7 @@ const MAX_BODY: usize = 64 << 20;
 /// The card has not much more room.
 const MAX_SOLOIST: usize = 160 << 20;
 const SOLOIST_PATH: &str = "/api/spotify/program";
+const BROWSER_STREAM_PATH: &str = "/api/local/browser/stream";
 const UPNP: &str = "/upnp/";
 const MAX_COMMAND: usize = 1 << 20;
 
@@ -89,7 +90,7 @@ fn bad(text: &str) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidData, text)
 }
 
-fn read_request(socket: &TcpStream) -> std::io::Result<Request> {
+fn read_request(socket: &TcpStream, app: &Arc<App>) -> std::io::Result<Request> {
     let mut reader = BufReader::new(socket);
     let mut head = (&mut reader).take(16 * 1024);
     let mut line = String::new();
@@ -119,7 +120,23 @@ fn read_request(socket: &TcpStream) -> std::io::Result<Request> {
         }
         headers.push((key, value.to_string()));
     }
-    let most = match path.as_str() {
+    let clean_path = path.split('?').next().unwrap_or("");
+    if method == "POST" && clean_path == BROWSER_STREAM_PATH && own_page && is_own_host(&host) {
+        if length > crate::local::MAX_BROWSER_TRACK {
+            std::io::copy(&mut reader.take(length as u64), &mut std::io::sink())?;
+            return Ok(Request { method, path, host, own_page, headers, body: Vec::new(), too_large: true });
+        }
+        socket.set_read_timeout(Some(Duration::from_secs(120)))?;
+        let session: u64 = query_param(&path, "session").and_then(|v| v.parse().ok()).unwrap_or(0);
+        let index: usize = query_param(&path, "index").and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
+        let res = app.local_browser_receive(session, index, &mut reader, length);
+        let body = match res {
+            Ok(v) => v.to_string().into_bytes(),
+            Err(e) => json!({ "ok": false, "error": e }).to_string().into_bytes(),
+        };
+        return Ok(Request { method, path, host, own_page, headers, body, too_large: false });
+    }
+    let most = match clean_path {
         SOLOIST_PATH if own_page => MAX_SOLOIST,
         p if p.starts_with(UPNP) => MAX_COMMAND,
         _ => MAX_BODY,
@@ -162,7 +179,7 @@ fn status(app: &App) -> Value {
         let s = &a.stream;
         let rate = s.format.frame_rate() as f64;
         let v = json!({
-            "origin": match a.from { Origin::Bridge => "bridge", Origin::Dlna => "dlna", Origin::Spotify => "spotify" }, "rooplayer": a.rooplayer,
+            "origin": match a.from { Origin::Bridge => "bridge", Origin::Dlna => "dlna", Origin::Spotify => "spotify", Origin::Local => "local" }, "rooplayer": a.rooplayer,
             "encoding": format!("{:?}", s.format.encoding), "dsd": s.format.encoding.is_dsd(), "rate": s.format.rate, "bits": a.bits,
             "state": format!("{:?}", s.state()).to_lowercase(), "position_s": s.played as f64 / rate,
             "buffer_ms": s.buffered() as f64 * 1000.0 / rate, "underruns": s.underruns,
@@ -184,7 +201,7 @@ fn status(app: &App) -> Value {
         "device": dev, "caps": app.caps().map(|c| c.1),
         "cards": audio::list_cards().iter().map(|c| json!({ "name": c.2, "usb_id": c.3 })).collect::<Vec<_>>(),
         "gain": app.gain.load(Ordering::Relaxed), "playing": *locked(&app.playing), "stream": stream, "intervals": intervals.and_then(net::summarize), "sender": sender,
-        "dlna": app.dlna_status(), "spotify": app.spotify_status(), "now": app.now.status(), "controls": app.controls(), "screen": app.screen.size(),
+        "dlna": app.dlna_status(), "spotify": app.spotify_status(), "local": app.local_status(), "now": app.now.status(), "controls": app.controls(), "screen": app.screen.size(),
         "xruns": app.xruns.load(Ordering::Relaxed), "bad_packets": app.bad_packets.load(Ordering::Relaxed),
         "speeds": *locked(&app.speeds), "speed_test": app.speed_test.progress(),
         "throttled": system::throttled(), "weak_supply": system::weak_supply(), "clock_mhz": system::clock_mhz(), "boost": system::boost(&app.model), "update": app.update.status(), "settings": shown(&locked(&app.settings)),
@@ -245,11 +262,47 @@ pub fn change_settings(app: &Arc<App>, mut change: Value) -> Result<Value, Strin
     Ok(json!({ "ok": true, "settings": shown(&new), "restart": restart }))
 }
 
-/// The key of the Wi-Fi does not leave this device.
+/// Credentials do not leave this device.
 fn shown(s: &Settings) -> Settings {
     let mut s = s.clone();
     s.wifi.key.clear();
+    for share in &mut s.smb {
+        share.password.clear();
+    }
     s
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(hex);
+                i += 3;
+                continue;
+            }
+        } else if bytes[i] == b'+' {
+            out.push(b' ');
+            i += 1;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn query_param(full_path: &str, key: &str) -> Option<String> {
+    let q = full_path.split_once('?')?.1;
+    for pair in q.split('&') {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        if k == key {
+            return Some(percent_decode(v));
+        }
+    }
+    None
 }
 
 fn choose_wifi(app: &Arc<App>, body: &[u8]) -> Result<Value, String> {
@@ -326,6 +379,43 @@ fn act(app: &Arc<App>, path: &str, body: &[u8]) -> Option<Result<Value, String>>
         "/api/update/check" => app.update_check(),
         "/api/update/install" => app.update_install(),
         "/api/original" => install(None),
+        "/api/local/play" => serde_json::from_slice::<Value>(body)
+            .map_err(|e| e.to_string())
+            .and_then(|v| {
+                let src = v["source"].as_str().unwrap_or("");
+                let id = v["id"].as_str().unwrap_or("");
+                let p = v["path"].as_str().unwrap_or("");
+                let idx = v["index"].as_u64().unwrap_or(0) as usize;
+                app.local_play_folder(src, id, p, idx)
+            }),
+        "/api/local/jump" => serde_json::from_slice::<Value>(body)
+            .map_err(|e| e.to_string())
+            .and_then(|v| app.local_jump(v["index"].as_u64().unwrap_or(0) as usize)),
+        "/api/local/stop" => {
+            app.local_stop();
+            Ok(json!({ "ok": true }))
+        }
+        "/api/local/usb/eject" => serde_json::from_slice::<Value>(body)
+            .map_err(|e| e.to_string())
+            .and_then(|v| app.local.storage.eject_usb(v["id"].as_str().unwrap_or("")).map(|()| json!({ "ok": true }))),
+        "/api/local/smb/save" => serde_json::from_slice::<crate::settings::SmbShare>(body)
+            .map_err(|e| e.to_string())
+            .and_then(|s| app.local_smb_save(s)),
+        "/api/local/smb/connect" => serde_json::from_slice::<Value>(body)
+            .map_err(|e| e.to_string())
+            .and_then(|v| app.local_smb_connect(v["id"].as_str().unwrap_or(""), v["connect"].as_bool().unwrap_or(true))),
+        "/api/local/smb/delete" => serde_json::from_slice::<Value>(body)
+            .map_err(|e| e.to_string())
+            .and_then(|v| app.local_smb_delete(v["id"].as_str().unwrap_or(""))),
+        "/api/local/browser/queue" => serde_json::from_slice::<Value>(body)
+            .map_err(|e| e.to_string())
+            .and_then(|v| {
+                let folder = v["folder"].as_str().unwrap_or("").to_string();
+                let tracks: Vec<crate::local::BrowserTrackInput> = serde_json::from_value(v["tracks"].clone()).map_err(|e| e.to_string())?;
+                let idx = v["index"].as_u64().unwrap_or(0) as usize;
+                app.local_browser_queue(folder, tracks, idx)
+            }),
+        BROWSER_STREAM_PATH => serde_json::from_slice::<Value>(body).map_err(|e| e.to_string()),
         _ => return None,
     })
 }
@@ -333,7 +423,7 @@ fn act(app: &Arc<App>, path: &str, body: &[u8]) -> Option<Result<Value, String>>
 fn answer(app: &Arc<App>, mut socket: TcpStream) -> std::io::Result<()> {
     socket.set_read_timeout(Some(Duration::from_secs(20)))?;
     socket.set_write_timeout(Some(Duration::from_secs(20)))?;
-    let r = read_request(&socket)?;
+    let r = read_request(&socket, app)?;
     let path = r.path.split('?').next().unwrap_or("");
     let text = "text/plain; charset=utf-8";
     if let Some(p) = path.strip_prefix(UPNP).filter(|_| is_own_host(&r.host)) {
@@ -371,6 +461,15 @@ fn answer(app: &Arc<App>, mut socket: TcpStream) -> std::io::Result<()> {
             ("200 OK", text, parts.concat())
         }
         ("GET", "/api/status") => ("200 OK", "application/json", status(app).to_string()),
+        ("GET", "/api/local/browse") => {
+            let src = query_param(&r.path, "source").unwrap_or_default();
+            let id = query_param(&r.path, "id").unwrap_or_default();
+            let p = query_param(&r.path, "path").unwrap_or_default();
+            match app.local_browse(&src, &id, &p) {
+                Ok(b) => ("200 OK", "application/json", json!({ "ok": true, "browse": b }).to_string()),
+                Err(e) => ("400 Bad Request", "application/json", json!({ "ok": false, "error": e }).to_string()),
+            }
+        }
         ("GET", "/api/log") => ("200 OK", text, crate::read_log()),
         ("POST", _) if !r.own_page => ("403 Forbidden", text, "only from the page of this device".to_string()),
         ("POST", _) if r.too_large => ("413 Content Too Large", "application/json", json!({ "ok": false, "error": "too_large" }).to_string()),

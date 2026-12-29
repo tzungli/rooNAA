@@ -110,6 +110,7 @@ impl App {
                 Origin::Bridge => self.tell_failed(a.stream.id, code),
                 Origin::Dlna => *locked(&self.dlna.failure) = Some(code),
                 Origin::Spotify => *locked(&self.spotify.sink.failure) = Some(code),
+                Origin::Local => *locked(&self.local.failure) = Some(crate::local::LocalError { code, detail: code.into() }),
             }
         }
     }

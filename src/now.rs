@@ -411,10 +411,14 @@ fn look(app: &App) -> Option<Found> {
     // The one that has the DAC, otherwise the one that is about to get it or keeps its place
     let (origin, d) = match stream {
         Some((Origin::Spotify, ..)) => (Origin::Spotify, app.spotify_song()?),
+        Some((Origin::Local, ..)) => (Origin::Local, app.local_song()?),
         Some(_) => (Origin::Dlna, app.dlna_song()?),
-        None => match app.dlna_song() {
-            Some(d) => (Origin::Dlna, d),
-            None => (Origin::Spotify, app.spotify_song()?),
+        None => match app.local_song() {
+            Some(d) => (Origin::Local, d),
+            None => match app.dlna_song() {
+                Some(d) => (Origin::Dlna, d),
+                None => (Origin::Spotify, app.spotify_song()?),
+            },
         },
     };
     let output = match stream {

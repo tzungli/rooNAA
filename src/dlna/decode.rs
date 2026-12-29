@@ -141,7 +141,7 @@ pub fn open(file: HttpFile, name: &str) -> Result<Box<dyn Source>, Failure> {
     open_from(file, &mime, name)
 }
 
-fn open_from<S: MediaSource + 'static>(mut file: S, mime: &str, name: &str) -> Result<Box<dyn Source>, Failure> {
+pub(crate) fn open_from<S: MediaSource + 'static>(mut file: S, mime: &str, name: &str) -> Result<Box<dyn Source>, Failure> {
     let kind = mime.split(';').next().unwrap_or("").trim();
     if let Some(bytes) = [("audio/l16", 2), ("audio/l24", 3)].iter().find(|k| k.0 == kind).map(|k| k.1) {
         let number = |key: &str, other| mime.split(';').find_map(|p| p.trim().strip_prefix(key)?.trim().parse().ok()).unwrap_or(other);

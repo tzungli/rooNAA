@@ -261,6 +261,20 @@ impl Default for Screen {
     }
 }
 
+/// A network shared folder (SMB/CIFS) configured by the user.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct SmbShare {
+    pub id: String,
+    pub name: String,
+    pub host: String,
+    pub share: String,
+    pub username: String,
+    pub password: String,
+    /// Optional SMB protocol version ("3.0", "2.1", or "" for auto).
+    pub version: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -283,6 +297,8 @@ pub struct Settings {
     pub network: Network,
     pub wifi: WifiSettings,
     pub update: UpdateMode,
+    /// Saved SMB/CIFS network shared folders.
+    pub smb: Vec<SmbShare>,
     /// One-time migration flag: upgrades the old -4.0 dB default headroom to -3.0 dB once.
     #[serde(default)]
     pub headroom_default_v3: bool,
@@ -307,6 +323,7 @@ impl Default for Settings {
             network: Network::default(),
             wifi: WifiSettings::default(),
             update: UpdateMode::Notify,
+            smb: Vec::new(),
             headroom_default_v3: true,
         }
     }

@@ -419,7 +419,7 @@ impl App {
         let device = locked(&self.device).clone().ok_or("no_device")?;
         let wanted = !rooplayer && match from {
             Origin::Bridge => false,
-            Origin::Dlna => true,
+            Origin::Dlna | Origin::Local => true,
             // It has its own switch
             Origin::Spotify => settings.spotify.upsampling,
         };

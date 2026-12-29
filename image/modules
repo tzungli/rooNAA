@@ -10,3 +10,14 @@ mmc_block
 macb
 dwc3
 bcm2708_fb
+usb-storage
+uas
+exfat
+ntfs3
+nls_utf8
+nls_iso8859-1
+cifs
+cmac
+gcm
+ccm
+libarc4
