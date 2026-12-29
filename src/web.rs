@@ -391,6 +391,16 @@ fn act(app: &Arc<App>, path: &str, body: &[u8]) -> Option<Result<Value, String>>
         "/api/local/jump" => serde_json::from_slice::<Value>(body)
             .map_err(|e| e.to_string())
             .and_then(|v| app.local_jump(v["index"].as_u64().unwrap_or(0) as usize)),
+        "/api/local/seek" => serde_json::from_slice::<Value>(body)
+            .map_err(|e| e.to_string())
+            .and_then(|v| {
+                let pos = v["position_s"].as_f64().ok_or("position_s")?;
+                if locked(&app.stream).as_ref().is_some_and(|a| a.from == Origin::Dlna) {
+                    app.dlna_seek(pos).map_err(|e| e.1.to_string()).map(|()| json!({ "ok": true, "position_s": pos }))
+                } else {
+                    app.local_seek(pos)
+                }
+            }),
         "/api/local/stop" => {
             app.local_stop();
             Ok(json!({ "ok": true }))

@@ -73,6 +73,8 @@ section{background:var(--card);border-radius:3px;padding:20px 24px 14px;margin-b
 
 .bar{height:4px;background:var(--tone);border-radius:2px;margin-top:14px;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--accent);width:0}
+#songBar.seek{cursor:pointer;height:8px;border-radius:4px;transition:filter .15s}
+#songBar.seek:hover{filter:brightness(1.12)}
 #panel .bar{background:var(--ring)}#panel .bar i{background:var(--ink)}
 #more .bar{margin:4px 0 0}
 
@@ -621,7 +623,13 @@ function showSong(n){$('#song').hidden=!n||!(n.title||n.artist||n.cover);if(!n)r
   put('#songTitle',n.title);put('#songArtist',n.artist);put('#songAlbum',n.album===n.title?'':n.album);$('#songTitle').className=n.title.length>42?'long':'';
   const img=$('#cover img'),src=n.cover?'/api/cover/'+n.cover:'';if(!n.waiting&&(img.getAttribute('src')||'')!==src){if(src)img.src=src;else{img.removeAttribute('src');img.hidden=true;tint(290,1)}}
   $('#songPlace').hidden=!n.duration_s&&!n.position_s;$('#songBar').hidden=!n.duration_s;$('#songBar i').style.width=n.duration_s?Math.min(100,n.position_s/n.duration_s*100)+'%':'0';
+  const canSeek=!!(n.duration_s&&last?.stream&&['local','dlna'].includes(last.stream.origin));
+  $('#songBar').classList.toggle('seek',canSeek);
   const [a,b]=$$('#songTime span');a.textContent=time(n.position_s);b.textContent=n.duration_s?time(n.duration_s):''}
+$('#songBar').onclick=async e=>{if(!$('#songBar').classList.contains('seek')||!last?.now?.duration_s)return;
+  const r=$('#songBar').getBoundingClientRect(),ratio=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));
+  const pos=ratio*last.now.duration_s;$('#songBar i').style.width=(ratio*100)+'%';
+  try{const res=await post('local/seek',JSON.stringify({position_s:pos}));if(!res.ok)say(res.error);setTimeout(tick,150)}catch(x){say(t('offline'))}};
 // The hue of the cover, as a mean of its colours in Oklab
 function hue(img){let a=0,b=0;const n=16,c=document.createElement('canvas');c.width=c.height=n;const x=c.getContext('2d');x.drawImage(img,0,0,n,n);const d=x.getImageData(0,0,n,n).data;
   for(let i=0;i<d.length;i+=4){const [r,g,u]=[0,1,2].map(k=>(d[i+k]/255)**2.2),l=Math.cbrt(.4122*r+.5363*g+.0515*u),m=Math.cbrt(.2119*r+.6807*g+.1074*u),s=Math.cbrt(.0883*r+.2817*g+.63*u);a+=1.978*l-2.4286*m+.4506*s;b+=.0259*l+.7828*m-.8087*s}

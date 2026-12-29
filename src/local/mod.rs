@@ -1,12 +1,13 @@
 //! Local music folder playback: USB storage, SMB/NAS shared folders, and browser folder streaming.
 
 pub mod storage;
+pub mod stream_file;
 pub mod tags;
 
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::io::{Read, Write};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -24,6 +25,7 @@ use crate::wire::State;
 use crate::{locked, log, App, Origin};
 
 use self::storage::{BrowseResult, Storage};
+use self::stream_file::{BufferedFile, StreamingFile, StreamingTrack};
 use self::tags::{ext_of, is_audio_file, probe_meta, sort_tracks, title_from_filename};
 
 const FULL: u32 = 65536;
@@ -32,6 +34,7 @@ const BUFFER_S: u64 = 6;
 const START_MS: u64 = 250;
 const CHUNK: usize = 384 * FRAME;
 const BROWSER_DIR: &str = "/run/roona-browser";
+const STREAM_START_BYTES: u64 = 256 << 10;
 pub const MAX_BROWSER_TRACK: usize = 512 << 20;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -81,12 +84,14 @@ struct PlayerState {
     index: usize,
     paused: bool,
     playing: bool,
-    /// Monotonic command generation; bumps on play/stop/jump/prev/next.
+    /// Monotonic command generation; bumps on play/stop/jump/seek/prev/next.
     gen: u64,
+    /// Pending seek position in seconds for the current generation.
+    seek_to: f64,
     /// Browser streaming session id.
     browser_session: u64,
-    /// Ready temp files for the active browser session: track index -> path.
-    browser_files: HashMap<usize, PathBuf>,
+    /// Active progressive-streaming files for the browser session: track index -> handle.
+    browser_files: HashMap<usize, Arc<StreamingTrack>>,
     /// Next track index requested from browser (current if missing, else index + 1 for gapless).
     browser_want: Option<(u64, usize)>,
     /// Active stream id for `Origin::Local`.
@@ -106,6 +111,7 @@ struct PlayerState {
 struct Segment {
     first: u64,
     frame_rate: u32,
+    offset: f64,
     index: usize,
     item: QueueItem,
     info: Info,
@@ -142,18 +148,20 @@ fn browser_dir() -> PathBuf {
     fallback
 }
 
-fn cleanup_browser_files(files: &mut HashMap<usize, PathBuf>, keep_from: usize) {
+fn cleanup_browser_files(files: &mut HashMap<usize, Arc<StreamingTrack>>, keep_from: usize) {
     let remove: Vec<usize> = files.keys().copied().filter(|&k| k < keep_from).collect();
     for k in remove {
-        if let Some(p) = files.remove(&k) {
-            let _ = fs::remove_file(p);
+        if let Some(t) = files.remove(&k) {
+            t.fail();
+            let _ = fs::remove_file(&t.path);
         }
     }
 }
 
-fn clear_all_browser_files(files: &mut HashMap<usize, PathBuf>) {
-    for (_, p) in files.drain() {
-        let _ = fs::remove_file(p);
+fn clear_all_browser_files(files: &mut HashMap<usize, Arc<StreamingTrack>>) {
+    for (_, t) in files.drain() {
+        t.fail();
+        let _ = fs::remove_file(&t.path);
     }
 }
 
@@ -250,6 +258,7 @@ impl App {
         st.index = idx;
         st.paused = false;
         st.playing = true;
+        st.seek_to = 0.0;
         st.browser_want = None;
         st.segments.clear();
         st.gen += 1;
@@ -295,6 +304,7 @@ impl App {
         st.index = idx;
         st.paused = false;
         st.playing = true;
+        st.seek_to = 0.0;
         st.browser_want = Some((session, idx));
         st.segments.clear();
         st.gen += 1;
@@ -303,7 +313,8 @@ impl App {
         Ok(json!({ "ok": true, "session": session, "index": idx, "total": st.queue.len(), "queue": st.queue }))
     }
 
-    /// Streams a browser-uploaded audio file straight to a bounded temp file in `/run/roona-browser`.
+    /// Progressively streams a browser-uploaded audio file into `/run/roona-browser`,
+    /// waking playback as soon as the initial 256 KiB buffer arrives.
     pub fn local_browser_receive(&self, session: u64, index: usize, reader: &mut dyn Read, length: usize) -> Result<Value, String> {
         if length == 0 || length > MAX_BROWSER_TRACK {
             return Err("too_large".into());
@@ -319,16 +330,69 @@ impl App {
         let dir = browser_dir();
         let path = dir.join(format!("s{session}-{index}.{}", if ext.is_empty() { "bin" } else { &ext }));
         let mut out = File::create(&path).map_err(|e| format!("io: {e}"))?;
-        let mut limited = reader.take(length as u64);
-        let copied = std::io::copy(&mut limited, &mut out).map_err(|e| {
-            let _ = fs::remove_file(&path);
-            format!("io: {e}")
-        })?;
-        if copied < length as u64 {
-            let _ = fs::remove_file(&path);
-            return Err("incomplete".into());
+        let track = StreamingTrack::new(path.clone(), length as u64);
+        {
+            let mut st = locked(&self.local.state);
+            if st.source != "browser" || st.browser_session != session {
+                let _ = fs::remove_file(&path);
+                return Err("stale_session".into());
+            }
+            st.browser_files.insert(index, track.clone());
+            if st.browser_want == Some((session, index)) {
+                st.browser_want = None;
+            }
+            self.local.wake.notify_all();
+        }
+
+        let mut buf = vec![0u8; 64 << 10];
+        let mut written = 0u64;
+        let mut woke_player = false;
+        let target = length as u64;
+        while written < target {
+            let want = ((target - written) as usize).min(buf.len());
+            match reader.read(&mut buf[..want]) {
+                Ok(0) => {
+                    track.fail();
+                    let _ = fs::remove_file(&path);
+                    let mut st = locked(&self.local.state);
+                    if st.browser_session == session {
+                        st.browser_files.remove(&index);
+                    }
+                    self.local.wake.notify_all();
+                    return Err("incomplete".into());
+                }
+                Ok(n) => {
+                    if let Err(e) = out.write_all(&buf[..n]).and_then(|()| out.flush()) {
+                        track.fail();
+                        let _ = fs::remove_file(&path);
+                        let mut st = locked(&self.local.state);
+                        if st.browser_session == session {
+                            st.browser_files.remove(&index);
+                        }
+                        self.local.wake.notify_all();
+                        return Err(format!("io: {e}"));
+                    }
+                    written += n as u64;
+                    track.advance(written);
+                    if !woke_player && written >= STREAM_START_BYTES.min(target) {
+                        woke_player = true;
+                        self.local.wake.notify_all();
+                    }
+                }
+                Err(e) => {
+                    track.fail();
+                    let _ = fs::remove_file(&path);
+                    let mut st = locked(&self.local.state);
+                    if st.browser_session == session {
+                        st.browser_files.remove(&index);
+                    }
+                    self.local.wake.notify_all();
+                    return Err(format!("io: {e}"));
+                }
+            }
         }
         drop(out);
+        track.finish(written);
         let meta = probe_meta(&path);
         let mut st = locked(&self.local.state);
         if st.source != "browser" || st.browser_session != session {
@@ -352,12 +416,25 @@ impl App {
                 item.duration_s = meta.duration_s;
             }
         }
-        st.browser_files.insert(index, path);
-        if st.browser_want == Some((session, index)) {
-            st.browser_want = None;
-        }
         self.local.wake.notify_all();
         Ok(json!({ "ok": true, "session": session, "index": index }))
+    }
+
+    pub fn local_seek(&self, seconds: f64) -> Result<Value, String> {
+        let mut st = locked(&self.local.state);
+        if !st.playing || st.queue.is_empty() {
+            return Err("not_possible".into());
+        }
+        let target = seconds.max(0.0);
+        let clamped = st.duration_s.map_or(target, |d| target.min((d - 0.5).max(0.0)));
+        st.stop.store(true, Ordering::SeqCst);
+        st.stop = Arc::new(AtomicBool::new(false));
+        st.seek_to = clamped;
+        st.position_s = clamped;
+        st.segments.clear();
+        st.gen += 1;
+        self.local.wake.notify_all();
+        Ok(json!({ "ok": true, "position_s": clamped }))
     }
 
     pub fn local_jump(&self, index: usize) -> Result<Value, String> {
@@ -370,6 +447,7 @@ impl App {
         st.index = index;
         st.paused = false;
         st.playing = true;
+        st.seek_to = 0.0;
         st.segments.clear();
         if st.source == "browser" && !st.browser_files.contains_key(&index) {
             st.browser_want = Some((st.browser_session, index));
@@ -592,7 +670,7 @@ fn update_position(app: &App) {
     if let Some(pos) = st.segments.iter().rposition(|g| g.first <= played) {
         let (idx, p, dur, codec, source_dsd, source_rate) = {
             let seg = &st.segments[pos];
-            let p = played.saturating_sub(seg.first) as f64 / seg.frame_rate as f64;
+            let p = seg.offset + played.saturating_sub(seg.first) as f64 / seg.frame_rate as f64;
             let dur = seg.info.duration.or(seg.item.duration_s);
             (seg.index, p, dur, seg.info.codec.to_string(), seg.info.dsd, seg.info.rate)
         };
@@ -612,16 +690,16 @@ fn update_position(app: &App) {
 pub fn supervise(app: Arc<App>) {
     let mut seen_gen = 0u64;
     loop {
-        let (gen, start_index, stop) = {
+        let (gen, start_index, seek_to, stop) = {
             let mut st = locked(&app.local.state);
             while !st.playing || st.gen == seen_gen {
                 st = app.local.wake.wait(st).unwrap_or_else(|e| e.into_inner());
             }
             seen_gen = st.gen;
-            (st.gen, st.index, st.stop.clone())
+            (st.gen, st.index, st.seek_to, st.stop.clone())
         };
         let worker = Worker { app: app.clone(), gen, stop };
-        if let Err(e) = worker.run(start_index) {
+        if let Err(e) = worker.run(start_index, seek_to) {
             log!("local playback error: {e}");
             *locked(&app.local.failure) = Some(LocalError { code: e.code(), detail: e.to_string() });
             let mut st = locked(&app.local.state);
@@ -631,6 +709,11 @@ pub fn supervise(app: Arc<App>) {
             }
         }
     }
+}
+
+enum TrackInput {
+    File(PathBuf),
+    Stream(Arc<StreamingTrack>),
 }
 
 struct Open {
@@ -662,7 +745,7 @@ impl Worker {
         locked(&self.app.stream).as_mut().filter(|a| a.from == Origin::Local && a.stream.id == id).map(|a| f(&mut a.stream))
     }
 
-    fn wait_for_file(&self, index: usize) -> Option<(PathBuf, QueueItem)> {
+    fn wait_for_file(&self, index: usize) -> Option<(TrackInput, QueueItem)> {
         let mut st = locked(&self.app.local.state);
         loop {
             if self.stop.load(Ordering::SeqCst) || st.gen != self.gen || !st.playing {
@@ -670,14 +753,20 @@ impl Worker {
             }
             let item = st.queue.get(index)?.clone();
             if let Some(p) = &item.file {
-                return Some((p.clone(), item));
+                return Some((TrackInput::File(p.clone()), item));
             }
             if st.source == "browser" {
-                if let Some(p) = st.browser_files.get(&index) {
-                    return Some((p.clone(), item));
+                if let Some(track) = st.browser_files.get(&index) {
+                    if track.is_failed() {
+                        return None;
+                    }
+                    if track.is_ready_to_play(STREAM_START_BYTES) {
+                        return Some((TrackInput::Stream(track.clone()), item));
+                    }
+                } else {
+                    st.browser_want = Some((st.browser_session, index));
                 }
-                st.browser_want = Some((st.browser_session, index));
-                let (guard, _) = self.app.local.wake.wait_timeout(st, Duration::from_millis(500)).unwrap_or_else(|e| e.into_inner());
+                let (guard, _) = self.app.local.wake.wait_timeout(st, Duration::from_millis(200)).unwrap_or_else(|e| e.into_inner());
                 st = guard;
             } else {
                 return None;
@@ -692,17 +781,26 @@ impl Worker {
         }
     }
 
-    fn prepare(&self, path: &Path, name: &str) -> Result<(Box<dyn Source>, Info, Option<Arc<[u8]>>), Failure> {
-        let file = File::open(path)?;
-        let mut source = decode::open_from(file, "", name)?;
+    fn prepare(&self, input: &TrackInput, name: &str, at: f64) -> Result<(Box<dyn Source>, f64, Info, Option<Arc<[u8]>>), Failure> {
+        let mut source = match input {
+            TrackInput::File(path) => decode::open_from(BufferedFile::open(path)?, "", name)?,
+            TrackInput::Stream(track) => decode::open_from(StreamingFile::open(track.clone(), self.stop.clone())?, "", name)?,
+        };
         let mut original = source.info().clone();
         let mut picture = original.tags.as_ref().and_then(|t| t.picture.clone());
         if picture.is_none() {
-            if let Some(at) = original.tags_at {
-                if let Ok(f2) = File::open(path) {
-                    if let Ok(tags) = decode::read_id3(f2, at) {
-                        picture = tags.picture.clone();
-                        original.tags = Some(Arc::new(tags));
+            if let Some(at_pos) = original.tags_at {
+                let id3_path = match input {
+                    TrackInput::File(p) => Some(p.as_path()),
+                    TrackInput::Stream(t) if t.is_done() => Some(t.path.as_path()),
+                    TrackInput::Stream(_) => None,
+                };
+                if let Some(p) = id3_path {
+                    if let Ok(f2) = File::open(p) {
+                        if let Ok(tags) = decode::read_id3(f2, at_pos) {
+                            picture = tags.picture.clone();
+                            original.tags = Some(Arc::new(tags));
+                        }
                     }
                 }
             }
@@ -721,10 +819,11 @@ impl Worker {
         } else if !takes(Encoding::S32Le, original.rate) {
             return Err(Failure::Rate(original.rate));
         }
-        Ok((source, original, picture))
+        let offset = if at > 0.0 { source.seek(at)? } else { 0.0 };
+        Ok((source, offset, original, picture))
     }
 
-    fn run(&self, start_index: usize) -> Result<(), Failure> {
+    fn run(&self, start_index: usize, mut seek_at: f64) -> Result<(), Failure> {
         let mut open: Option<Open> = None;
         let mut index = start_index;
         let mut buf = Vec::new();
@@ -733,7 +832,7 @@ impl Worker {
             if self.stopped() {
                 return Ok(());
             }
-            let Some((path, item)) = self.wait_for_file(index) else {
+            let Some((input, item)) = self.wait_for_file(index) else {
                 if let Some(o) = open.as_ref() {
                     let _ = self.finish(o);
                 }
@@ -747,20 +846,21 @@ impl Worker {
             // Ask browser to prefetch the next track for gapless playback
             self.request_browser_prefetch(index + 1);
 
-            let ready = self.prepare(&path, &item.name).map(|(s, original, pic)| {
+            let at = std::mem::take(&mut seek_at);
+            let ready = self.prepare(&input, &item.name, at).map(|(s, offset, original, pic)| {
                 let i = s.info().clone();
                 let fmt = Format { encoding: if i.dsd { Encoding::DsdU32Be } else { Encoding::S32Le }, rate: i.rate, channels: 2 };
-                (s, original, pic, fmt, i.bits)
+                (s, offset, original, pic, fmt, i.bits)
             });
 
-            let fits = matches!((&ready, &open), (Ok(r), Some(o)) if r.3 == o.format && self.with_stream(o.id, |s| !s.is_closed()).unwrap_or(false));
+            let fits = matches!((&ready, &open), (Ok(r), Some(o)) if r.4 == o.format && self.with_stream(o.id, |s| !s.is_closed()).unwrap_or(false));
             if let (Some(o), false) = (open.as_mut(), fits) {
                 if matches!(self.finish(o), Outcome::Gone) {
                     return Ok(());
                 }
             }
 
-            let (mut source, info, picture, format, bits) = ready?;
+            let (mut source, offset, info, picture, format, bits) = ready?;
             let goes_on = |o: &Open| fits && self.with_stream(o.id, |s| s.reopen()).unwrap_or(false);
             let o = match open.take().filter(goes_on) {
                 Some(o) => o,
@@ -776,6 +876,9 @@ impl Worker {
                     };
                     let rate = format.frame_rate() as u64;
                     let mut stream = Stream::new(id, format, rate * BUFFER_S, rate * START_MS / 1000);
+                    if offset > 0.0 {
+                        stream.begin_softly();
+                    }
                     stream.paused = paused;
                     self.app
                         .begin(Origin::Local, stream, bits, false, |_| {
@@ -794,7 +897,7 @@ impl Worker {
                 }
                 if st.segments.is_empty() {
                     st.index = index;
-                    st.position_s = 0.0;
+                    st.position_s = offset;
                     st.duration_s = info.duration.or(item.duration_s);
                     st.codec = info.codec.to_string();
                     st.source_dsd = info.dsd;
@@ -803,6 +906,7 @@ impl Worker {
                 st.segments.push(Segment {
                     first: o.written,
                     frame_rate: format.frame_rate(),
+                    offset,
                     index,
                     item: item.clone(),
                     info,
