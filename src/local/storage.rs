@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
@@ -14,7 +13,6 @@ use crate::{locked, log, system};
 
 use super::tags::{is_audio_file, natural_cmp, probe_meta, sort_tracks};
 
-const MNT_ROOT: &str = "/run/roona-mnt";
 const USB_ROOT: &str = "/run/roona-mnt/usb";
 const SMB_ROOT: &str = "/run/roona-mnt/smb";
 
@@ -264,42 +262,78 @@ impl Storage {
             return Ok(());
         }
         let _ = fs::create_dir_all(&mnt);
-        let unc = format!("//{}/{}", share.host.trim(), share.share.trim().trim_matches('/'));
-        let mut opts = vec!["ro".to_string(), "iocharset=utf8".into(), "soft".into(), "noserverino".into()];
-        if matches!(share.version.as_str(), "3.0" | "3.1.1" | "2.1" | "2.0") {
-            opts.push(format!("vers={}", share.version));
-        }
-        let cred_path = Path::new(MNT_ROOT).join(format!("smb-{}.cred", share.id));
-        if share.username.trim().is_empty() {
-            opts.push("guest".into());
+        let host = share.host.trim().trim_end_matches('\0');
+        let share_name = share.share.trim().trim_end_matches('\0').trim_matches('/');
+        let ip = std::net::ToSocketAddrs::to_socket_addrs(&(host, 445))
+            .ok()
+            .and_then(|mut it| it.find(|a| a.is_ipv4()).map(|a| a.ip().to_string()))
+            .unwrap_or_else(|| host.to_string());
+        let unc = format!("//{host}/{share_name}");
+        let unc_bs = format!("\\\\{host}\\{share_name}");
+
+        let base_opts = |vers: Option<&str>, user_opts: &[String]| -> String {
+            let mut opts = vec![
+                format!("ip={ip}"),
+                format!("unc={unc_bs}"),
+                "iocharset=utf8".to_string(),
+                "soft".to_string(),
+                "noserverino".to_string(),
+            ];
+            if let Some(v) = vers {
+                opts.push(format!("vers={v}"));
+            }
+            opts.extend(user_opts.iter().cloned());
+            opts.join(",")
+        };
+
+        let vers_list: Vec<Option<&str>> = if matches!(share.version.as_str(), "3.0" | "3.1.1" | "2.1" | "2.0") {
+            vec![Some(share.version.as_str())]
         } else {
-            let content = format!("username={}\npassword={}\n", share.username.trim(), share.password);
-            fs::write(&cred_path, content).map_err(|e| format!("cred: {e}"))?;
-            let _ = fs::set_permissions(&cred_path, fs::Permissions::from_mode(0o600));
-            opts.push(format!("credentials={}", cred_path.display()));
+            vec![None, Some("3.0"), Some("2.1")]
+        };
+
+        let user_attempts: Vec<Vec<String>> = if share.username.trim().is_empty() {
+            vec![
+                vec!["guest".into(), "user=Guest".into(), "pass=".into()],
+                vec!["guest".into(), "user=".into(), "pass=".into()],
+            ]
+        } else {
+            let u = share.username.trim();
+            vec![vec![format!("user={u}"), format!("pass={}", share.password)]]
+        };
+
+        let src_c = std::ffi::CString::new(unc.as_str()).map_err(|_| "invalid_unc".to_string())?;
+        let dst_c = std::ffi::CString::new(mnt.to_string_lossy().as_ref()).map_err(|_| "invalid_mnt".to_string())?;
+        let fs_c = std::ffi::CString::new("cifs").unwrap();
+
+        let mut last_err = String::from("mount_failed");
+        for vers in &vers_list {
+            for uopts in &user_attempts {
+                let data = base_opts(*vers, uopts);
+                let Ok(data_c) = std::ffi::CString::new(data) else {
+                    last_err = "invalid_mount_options".into();
+                    continue;
+                };
+                let rc = unsafe {
+                    libc::mount(
+                        src_c.as_ptr(),
+                        dst_c.as_ptr(),
+                        fs_c.as_ptr(),
+                        libc::MS_RDONLY | libc::MS_NOATIME,
+                        data_c.as_ptr().cast(),
+                    )
+                };
+                if rc == 0 {
+                    self.set_smb_err(&share.id, None);
+                    log!("SMB share mounted read-only: {unc} (ip={ip})");
+                    return Ok(());
+                }
+                last_err = format!("mount {unc}: {}", std::io::Error::last_os_error());
+            }
         }
-        let out = Command::new("mount")
-            .args(["-t", "cifs", &unc, &mnt.to_string_lossy(), "-o", &opts.join(",")])
-            .output();
-        let _ = fs::remove_file(&cred_path);
-        match out {
-            Ok(o) if o.status.success() => {
-                self.set_smb_err(&share.id, None);
-                log!("SMB share mounted read-only: {unc}");
-                Ok(())
-            }
-            Ok(o) => {
-                let msg = String::from_utf8_lossy(&o.stderr).trim().to_string();
-                let err = if msg.is_empty() { "mount_failed".into() } else { msg };
-                self.set_smb_err(&share.id, Some(err.clone()));
-                Err(err)
-            }
-            Err(e) => {
-                let err = e.to_string();
-                self.set_smb_err(&share.id, Some(err.clone()));
-                Err(err)
-            }
-        }
+
+        self.set_smb_err(&share.id, Some(last_err.clone()));
+        Err(last_err)
     }
 
     pub fn unmount_smb(&self, id: &str) -> Result<(), String> {
@@ -430,4 +464,94 @@ pub fn validate_smb(s: &SmbShare) -> Result<(), String> {
         return Err("invalid_credentials".into());
     }
     Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DiscoveredShare {
+    pub name: String,
+    pub remark: String,
+}
+
+/// Scans the local IPv4 /24 subnet for hosts listening on SMB port 445.
+pub fn scan_smb_hosts() -> Vec<String> {
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
+    use std::time::Duration;
+
+    let local_ip = UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| {
+            s.connect("1.1.1.1:80")?;
+            s.local_addr()
+        })
+        .ok()
+        .and_then(|a| match a.ip() {
+            IpAddr::V4(v4) if !v4.is_loopback() => Some(v4),
+            _ => None,
+        });
+    let Some(ip) = local_ip else { return Vec::new() };
+    let [a, b, c, my_d] = ip.octets();
+    let found = std::sync::Arc::new(Mutex::new(Vec::<Ipv4Addr>::new()));
+    let next_host = std::sync::Arc::new(std::sync::atomic::AtomicU16::new(1));
+    let mut handles = Vec::new();
+    for _ in 0..32 {
+        let found = found.clone();
+        let next_host = next_host.clone();
+        handles.push(std::thread::spawn(move || loop {
+            let d = next_host.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if d > 254 {
+                break;
+            }
+            let d = d as u8;
+            if d == my_d {
+                continue;
+            }
+            let target = Ipv4Addr::new(a, b, c, d);
+            if TcpStream::connect_timeout(&SocketAddr::from((target, 445)), Duration::from_millis(280)).is_ok() {
+                locked(&found).push(target);
+            }
+        }));
+    }
+    for h in handles {
+        let _ = h.join();
+    }
+    let mut ips = locked(&found).clone();
+    ips.sort();
+    ips.into_iter().map(|i| i.to_string()).collect()
+}
+
+/// Lists non-administrative shared folders on an SMB2/3 server using pure Rust `smb`.
+pub fn list_smb_shares(host: &str, username: &str, password: &str) -> Result<Vec<DiscoveredShare>, String> {
+    let host = host.trim();
+    if host.is_empty() || host.contains('/') || host.contains('\\') || host.contains(' ') {
+        return Err("invalid_host".into());
+    }
+    let mut cfg = smb::ClientConfig::default();
+    cfg.connection.allow_unsigned_guest_access = true;
+    let client = smb::Client::new(cfg);
+    if username.trim().is_empty() {
+        client
+            .ipc_connect(host, "Guest", String::new())
+            .or_else(|_| client.ipc_connect(host, "", String::new()))
+            .map_err(|e| format!("{e}"))?;
+    } else {
+        client.ipc_connect(host, username.trim(), password.to_string()).map_err(|e| format!("{e}"))?;
+    }
+    let raw = client.list_shares(host).map_err(|e| format!("{e}"))?;
+    let _ = client.close();
+    let mut shares: Vec<DiscoveredShare> = raw
+        .into_iter()
+        .filter_map(|s| {
+            let name = s.netname.as_ref()?.to_string().trim_end_matches('\0').trim().to_string();
+            if name.is_empty() || name.ends_with('$') {
+                return None;
+            }
+            let remark = s
+                .remark
+                .as_ref()
+                .map(|r| r.to_string().trim_end_matches('\0').trim().to_string())
+                .unwrap_or_default();
+            Some(DiscoveredShare { name, remark })
+        })
+        .collect();
+    shares.sort_by(|a, b| natural_cmp(&a.name, &b.name));
+    Ok(shares)
 }

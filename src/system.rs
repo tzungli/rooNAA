@@ -181,6 +181,14 @@ pub fn save_settings(s: &Settings) -> std::io::Result<()> {
     store(&files)
 }
 
+pub fn save_data(name: &str, bytes: &[u8]) -> std::io::Result<()> {
+    store(&[(name, Some(bytes))])
+}
+
+pub fn load_data(name: &str) -> Option<Vec<u8>> {
+    fs::read(data_dir().join(name)).ok()
+}
+
 /// The start settings of the Pi with the Wi-Fi chip switched on or off, if that is a change.
 fn config_with_wifi(on: bool) -> Option<String> {
     let old = on_device().then(|| card_config().ok())??;
@@ -686,6 +694,91 @@ pub fn raise_mtu(large: bool) -> u16 {
         }
     }
     mtu_request(&name, 0x8921, 0).unwrap_or(1500).clamp(576, 9000) as u16
+}
+
+/// Linux `struct ethtool_coalesce` ABI (`include/uapi/linux/ethtool.h`).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct EthtoolCoalesce {
+    cmd: u32,
+    rx_coalesce_usecs: u32,
+    rx_max_coalesced_frames: u32,
+    rx_coalesce_usecs_irq: u32,
+    rx_max_coalesced_frames_irq: u32,
+    tx_coalesce_usecs: u32,
+    tx_max_coalesced_frames: u32,
+    tx_coalesce_usecs_irq: u32,
+    tx_max_coalesced_frames_irq: u32,
+    stats_block_coalesce_usecs: u32,
+    use_adaptive_rx_coalesce: u32,
+    use_adaptive_tx_coalesce: u32,
+    rest: [u32; 11],
+}
+
+static ORIGINAL_COALESCE: std::sync::Mutex<Option<EthtoolCoalesce>> = std::sync::Mutex::new(None);
+
+fn ethtool_coalesce_ioctl(name: &str, coal: &mut EthtoolCoalesce) -> bool {
+    const SIOCETHTOOL: libc::c_ulong = 0x8946;
+    unsafe {
+        let fd = libc::socket(libc::AF_INET, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0);
+        if fd < 0 {
+            return false;
+        }
+        let mut r: libc::ifreq = std::mem::zeroed();
+        for (d, s) in r.ifr_name.iter_mut().zip(name.bytes().take(15)) {
+            *d = s as libc::c_char;
+        }
+        r.ifr_ifru.ifru_data = (coal as *mut EthtoolCoalesce).cast();
+        let ok = libc::ioctl(fd, SIOCETHTOOL as _, &mut r) >= 0;
+        libc::close(fd);
+        ok
+    }
+}
+
+/// Configures the wired Ethernet NIC for true 1-packet-per-IRQ immediate wake (`rx_max_coalesced_frames = 1`,
+/// `rx_coalesce_usecs = 0`, adaptive coalescing off) when micro-packet Cycle Time mode is active,
+/// and restores the driver's original coalescing profile when disabled.
+pub fn set_rx_immediate(immediate: bool) {
+    const ETHTOOL_GCOALESCE: u32 = 0x0000_000e;
+    const ETHTOOL_SCOALESCE: u32 = 0x0000_000f;
+    if !on_device() {
+        return;
+    }
+    let name = network_card().1;
+    if name.is_empty() {
+        return;
+    }
+    let mut saved = crate::locked(&ORIGINAL_COALESCE);
+    if immediate {
+        let mut coal: EthtoolCoalesce = unsafe { std::mem::zeroed() };
+        coal.cmd = ETHTOOL_GCOALESCE;
+        if !ethtool_coalesce_ioctl(&name, &mut coal) {
+            return;
+        }
+        if saved.is_none() {
+            *saved = Some(coal);
+        }
+        coal.cmd = ETHTOOL_SCOALESCE;
+        coal.use_adaptive_rx_coalesce = 0;
+        coal.rx_coalesce_usecs = 0;
+        coal.rx_max_coalesced_frames = 1;
+        if ethtool_coalesce_ioctl(&name, &mut coal) {
+            log!("eth({name}): 1-packet-per-IRQ enabled (micro-packet Cycle Time mode)");
+        }
+    } else if let Some(mut orig) = saved.take() {
+        orig.cmd = ETHTOOL_SCOALESCE;
+        if ethtool_coalesce_ioctl(&name, &mut orig) {
+            log!("eth({name}): restored default RX interrupt coalescing");
+        }
+    }
+}
+
+/// Sets Linux `SO_BUSY_POLL` (microseconds) on the UDP audio receive socket for low-jitter wakeups.
+pub fn set_udp_busy_poll(fd: i32, usecs: i32) {
+    const SO_BUSY_POLL: libc::c_int = 46;
+    unsafe {
+        libc::setsockopt(fd, libc::SOL_SOCKET, SO_BUSY_POLL, (&usecs as *const libc::c_int).cast(), 4);
+    }
 }
 
 #[cfg(test)]

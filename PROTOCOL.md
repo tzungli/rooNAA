@@ -191,10 +191,11 @@ DAC 需要的位元順序或 DoP 由接收端轉換。
 | 欄位 | 範圍 | 預設 | 意義 |
 |---|---|---|---|
 | `pacing` | `auto`、`fixed`、`random` | `auto` | `auto`：每次一個滿封包，平均分布。`fixed`：每 `interval_us` 送出該送的資料。`random`：間隔在 `interval_min_us` 與 `interval_us` 之間變動 |
-| `interval_us` | 100–100000 | 1000 | 送出間隔 |
-| `interval_min_us` | 100–`interval_us` | 300 | `random` 的下限 |
+| `single_packet` | `bool` | `false` | 選填（v1 向下相容擴充）。搭配 `fixed` 時，每個 `interval_us` 週期最多送 1 個貼合該週期音訊量的微封包（Diretta 風格 Cycle Time 模式），接收端有線網卡可同步啟用「一包一喚醒」；Wi-Fi 連線時自動停用。舊版傳送端可安全忽略 |
+| `interval_us` | 50–100000 | 1000 | 送出間隔（Wi-Fi 連線時接收端自動限制 ≥ 500 µs） |
+| `interval_min_us` | 50–`interval_us` | 300 | `random` 的下限 |
 | `limit_us` | 50–10000 | 200 | `auto` 的間隔不短於此，不夠時一次送多個封包 |
-| `mtu` | 576–`max_mtu` | 1500 | 最大 IP 封包。大於 1500 時先用 PROBE 確認能到達，收不到就改用較小的值。接收端的 `max_mtu` 在開啟 Jumbo Frame 時最大 9000，使用 Wi-Fi 時為 1500 |
+| `mtu` | 128–`max_mtu` | 1500 | 最大 IP 封包（支援 128 B 起跳之超微封包）。大於 1500 時先用 PROBE 確認能到達，收不到就改用較小的值。接收端的 `max_mtu` 在開啟 Jumbo Frame 時最大 9000，使用 Wi-Fi 時為 1500 |
 | `buffer_ms` | 50–4000 | 500 | 還沒播出的資料量，包含接收端 DAC 的緩衝。自動加長的部分也包含在內（見 6.3）。接收端送出的值必須已經加上 DAC 緩衝 |
 | `info_us` | 2000–500000 | 20000 | STATUS 週期 |
 | `start_delay_ms` | 0–5000 | 0 | 每個串流送出第一個封包前的等待 |

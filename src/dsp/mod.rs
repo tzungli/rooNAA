@@ -5,6 +5,7 @@
 
 pub mod filter;
 mod cut;
+mod gauss_pro_mp;
 pub mod modulator;
 mod simd;
 pub mod speed;
@@ -668,7 +669,7 @@ mod tests {
             x[1000] = 0.5;
             let y = render(&target_of(filter, None, 352_800, false), &x);
             let at = (0..y.len()).max_by(|a, b| y[*a].total_cmp(&y[*b])).unwrap();
-            let late = if matches!(filter, Filter::PreciseMin | Filter::SmoothMin) { 60 } else { 0 };
+            let late = if matches!(filter, Filter::PreciseMin | Filter::SmoothMin | Filter::HqpPsgLongMp) { 60 } else { 0 };
             assert!((8000..=8000 + late).contains(&at), "{filter:?}: {at}");
         }
     }

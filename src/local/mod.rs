@@ -1,5 +1,6 @@
 //! Local music folder playback: USB storage, SMB/NAS shared folders, and browser folder streaming.
 
+pub mod library;
 pub mod storage;
 pub mod stream_file;
 pub mod tags;
@@ -19,11 +20,12 @@ use crate::dlna::decode::{self, Failure, Info, Source};
 use crate::dlna::dsd;
 use crate::now::{Art, Heard, Phase, Song};
 use crate::remote::Action;
-use crate::settings::SmbShare;
+use crate::settings::{MusicFolder, SmbShare};
 use crate::stream::{Encoding, Format, Stream};
 use crate::wire::State;
 use crate::{locked, log, App, Origin};
 
+use self::library::Library;
 use self::storage::{BrowseResult, Storage};
 use self::stream_file::{BufferedFile, StreamingFile, StreamingTrack};
 use self::tags::{ext_of, is_audio_file, probe_meta, sort_tracks, title_from_filename};
@@ -122,6 +124,7 @@ pub struct Local {
     state: Mutex<PlayerState>,
     wake: Condvar,
     pub storage: Storage,
+    pub library: Library,
     pub gain: AtomicU32,
     pub failure: Mutex<Option<LocalError>>,
 }
@@ -132,6 +135,7 @@ impl Default for Local {
             state: Mutex::new(PlayerState::default()),
             wake: Condvar::new(),
             storage: Storage::default(),
+            library: Library::default(),
             gain: AtomicU32::new(FULL),
             failure: Mutex::new(None),
         }
@@ -193,8 +197,10 @@ impl App {
         let s = locked(&self.local.state);
         let err = locked(&self.local.failure).clone();
         let shares = locked(&self.settings).smb.clone();
+        let folders = locked(&self.settings).music_folders.clone();
         let usb = self.local.storage.usb_drives();
         let smb = self.local.storage.smb_statuses(&shares);
+        let library = self.local.library.status(&folders);
         let current = s.queue.get(s.index).cloned();
         json!({
             "source": s.source,
@@ -214,6 +220,7 @@ impl App {
             "browser_want": s.browser_want.map(|(sess, idx)| json!({ "session": sess, "index": idx })),
             "usb": usb,
             "smb": smb,
+            "library": library,
             "error": err,
         })
     }
@@ -636,10 +643,87 @@ impl App {
         *locked(&self.settings) = settings;
         Ok(json!({ "ok": true }))
     }
+
+    pub fn local_library_scan(self: &Arc<Self>) -> Result<Value, String> {
+        let app = self.clone();
+        let folders = locked(&self.settings).music_folders.clone();
+        std::thread::Builder::new()
+            .name("local-scan".into())
+            .spawn(move || app.local.library.scan_folders(&app.local.storage, &folders))
+            .map_err(|e| e.to_string())?;
+        Ok(json!({ "ok": true }))
+    }
+
+    pub fn local_folder_add(self: &Arc<Self>, mut folder: MusicFolder) -> Result<Value, String> {
+        if !matches!(folder.source.as_str(), "usb" | "smb") || !storage::valid_id(&folder.id) {
+            return Err("invalid_folder".into());
+        }
+        let (_, _, root_label) = self.local.storage.resolve_path(&folder.source, &folder.id, &folder.path)?;
+        if folder.label.trim().is_empty() {
+            folder.label = if folder.path.is_empty() { root_label } else { format!("{root_label}/{}", folder.path) };
+        }
+        let mut settings = locked(&self.settings).clone();
+        if !settings.music_folders.iter().any(|f| f.source == folder.source && f.id == folder.id && f.path == folder.path) {
+            settings.music_folders.push(folder);
+            crate::system::save_settings(&settings).map_err(|e| format!("card: {e}"))?;
+            *locked(&self.settings) = settings;
+        }
+        self.local_library_scan()
+    }
+
+    pub fn local_folder_remove(self: &Arc<Self>, source: &str, id: &str, path: &str) -> Result<Value, String> {
+        let mut settings = locked(&self.settings).clone();
+        settings.music_folders.retain(|f| !(f.source == source && f.id == id && f.path == path));
+        crate::system::save_settings(&settings).map_err(|e| format!("card: {e}"))?;
+        *locked(&self.settings) = settings;
+        self.local_library_scan()
+    }
+
+    pub fn local_play_album(&self, album_id: &str, start_index: usize) -> Result<Value, String> {
+        let album = self.local.library.get_album(album_id).ok_or("not_found")?;
+        if album.tracks.is_empty() {
+            return Err("empty_folder".into());
+        }
+        let (root, _) = self.local.storage.resolve_root(&album.source, &album.mount_id)?;
+        let queue: Vec<QueueItem> = album
+            .tracks
+            .iter()
+            .map(|t| QueueItem {
+                name: t.name.clone(),
+                title: t.title.clone(),
+                artist: if t.artist.is_empty() { album.artist.clone() } else { t.artist.clone() },
+                album: album.title.clone(),
+                disc: t.disc,
+                track: t.track,
+                format: t.format.clone(),
+                duration_s: t.duration_s,
+                file: Some(root.join(&t.rel_path)),
+            })
+            .collect();
+        let idx = start_index.min(queue.len() - 1);
+        let mut st = locked(&self.local.state);
+        clear_all_browser_files(&mut st.browser_files);
+        st.stop.store(true, Ordering::SeqCst);
+        st.stop = Arc::new(AtomicBool::new(false));
+        st.source = album.source;
+        st.folder = album.title;
+        st.queue = queue;
+        st.index = idx;
+        st.paused = false;
+        st.playing = true;
+        st.seek_to = 0.0;
+        st.browser_want = None;
+        st.segments.clear();
+        st.gen += 1;
+        *locked(&self.local.failure) = None;
+        self.local.wake.notify_all();
+        Ok(json!({ "ok": true, "total": st.queue.len(), "index": idx }))
+    }
 }
 
 /// Background watcher: polls USB storage devices and updates active track position.
 pub fn watch(app: Arc<App>) {
+    app.local.library.load_from_disk();
     // Auto-mount saved SMB shares once on boot (best effort)
     let saved_smb = locked(&app.settings).smb.clone();
     for share in saved_smb {

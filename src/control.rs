@@ -138,6 +138,11 @@ impl App {
     }
 
     pub fn transport_changed(&self) {
+        let immediate = {
+            let s = locked(&self.settings);
+            s.transport.single_packet && !self.link().wifi
+        };
+        crate::system::set_rx_immediate(immediate);
         self.tell(&json!({ "op": "transport", "transport": self.transport_message() }));
         if let Some(a) = locked(&self.stream).as_mut() {
             a.net.forget_intervals();

@@ -11,8 +11,8 @@
 @media (prefers-color-scheme:dark){:root{--bg:#0f1018;--card:#181a25;--tone:#242735;--line:#262938;--text:#eceef6;--dim:#a0a5b9;--accent:#a78bfa;--on:#14121f;--bad:#ff8a80;--ok:#6fd49c;--panel:#221f38;--ink:#a78bfa;--ring:#47416a}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,"Noto Sans TC","Microsoft JhengHei",sans-serif}
-header{position:sticky;top:0;z-index:2;display:grid;grid-template-columns:54px 1fr auto;align-content:center;align-items:center;gap:0 12px;min-height:60px;padding:6px max(16px,calc(50% - 600px));background:var(--bg);border-bottom:1px solid var(--line)}
-main{max-width:1232px;margin:0 auto;padding:20px 16px 48px}
+header{position:sticky;top:0;z-index:2;display:grid;grid-template-columns:54px 1fr auto;align-content:center;align-items:center;gap:0 12px;min-height:60px;padding:6px 24px;background:var(--bg);border-bottom:1px solid var(--line)}
+main{width:100%;max-width:none;margin:0;padding:20px 24px 48px}
 h1{font-size:19px;line-height:1.25;margin:0;overflow-wrap:anywhere}
 h2{font-size:19px;line-height:1.3;margin:0 0 8px}
 header img{grid-row:1/3}
@@ -81,9 +81,41 @@ section{background:var(--card);border-radius:3px;padding:20px 24px 14px;margin-b
 nav{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:14px}
 nav button{min-height:50px;padding:6px 4px;font-size:15px;font-weight:700;background:var(--card);color:var(--accent)}
 nav button[aria-selected=true]{background:var(--accent);color:var(--on)}
-.src-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:14px}
+.src-tabs{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-bottom:14px}
 .src-tabs button{min-height:42px;background:var(--tone);color:var(--text);font-size:14px}
 .src-tabs button[aria-selected=true]{background:var(--accent);color:var(--on)}
+.m-subhead{font-size:15px;font-weight:700;margin:18px 0 6px;padding-top:14px;border-top:1px solid var(--line)}
+.m-subhead:first-child{margin-top:4px;padding-top:0;border-top:0}
+.alb-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.alb-search{flex:1 1 200px;display:flex;align-items:center;position:relative}
+.alb-search input[type=text]{width:100%;padding-right:34px}
+.alb-search button{position:absolute;right:4px;min-height:30px;padding:2px 8px;background:none;color:var(--dim);font-size:16px}
+.sz-grp{display:inline-flex;background:var(--tone);border-radius:3px;padding:2px;gap:2px}
+.sz-grp button{min-height:34px;padding:4px 11px;background:transparent;color:var(--dim);font-size:13px}
+.sz-grp button[aria-pressed=true]{background:var(--accent);color:var(--on)}
+.alb-grid{display:grid;gap:14px;margin-top:10px}
+.alb-grid.sz-sm{grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:10px}
+.alb-grid.sz-md{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px}
+.alb-grid.sz-lg{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
+.alb-card{cursor:pointer;border-radius:4px;padding:6px;transition:background-color .15s,transform .15s;min-width:0}
+.alb-card:hover{background:var(--tone);transform:translateY(-2px)}
+.alb-art{width:100%;aspect-ratio:1;border-radius:3px;background:var(--tone);overflow:hidden;display:grid;place-items:center;position:relative;margin-bottom:7px}
+.alb-art img{width:100%;height:100%;object-fit:cover;display:block}
+.alb-art svg{width:46%;height:46%;fill:none;stroke:var(--dim);stroke-width:1.4;opacity:.55}
+.alb-art img:not([hidden])+svg{display:none}
+.alb-title{font-weight:600;font-size:13.5px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.alb-grid.sz-sm .alb-title{font-size:12.5px}
+.alb-grid.sz-lg .alb-title{font-size:14.5px}
+.alb-artist{font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.alb-head{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:10px 0 14px}
+.alb-head .alb-art{width:136px;flex:none;margin:0}
+.alb-head-info{flex:1 1 200px;min-width:0}
+.alb-head-info h3{margin:0 0 4px;font-size:20px;line-height:1.25;overflow-wrap:anywhere}
+.alb-head-info p{margin:0 0 10px;font-size:14px}
+.alb-pager{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;margin:16px 0 6px;padding-top:12px;border-top:1px solid var(--line)}
+.alb-pager button{min-height:34px;min-width:34px;padding:4px 10px;font-size:13px;font-weight:500;background:var(--tone);border-radius:4px}
+.alb-pager button.active{background:var(--accent);color:var(--on);font-weight:600}
+.alb-pager span{color:var(--dim);font-size:13px;padding:0 4px}
 .m-list{list-style:none;margin:8px 0 0;padding:0}
 .m-item{display:flex;align-items:center;gap:10px;padding:10px 8px;border-top:1px solid var(--line);border-radius:3px}
 .m-item:first-child{border-top:0}
@@ -98,16 +130,26 @@ nav button[aria-selected=true]{background:var(--accent);color:var(--on)}
 .m-dur{flex:none;font-size:12.5px;color:var(--dim);font-variant-numeric:tabular-nums;min-width:40px;text-align:right}
 .m-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0 10px;border-bottom:1px solid var(--line)}
 .m-crumb{flex:1 1 200px;min-width:0;font-weight:600;overflow-wrap:anywhere}
-.m-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin:10px 0}
-.m-grid label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600}
-.m-grid input,.m-grid select{width:100%;min-width:0}
+.m-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;margin:0}
+.m-grid label,.m-field{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600;min-width:0}
+.m-grid input[type=text],.m-grid input[type=password],.m-grid select,.m-field input[type=text],.m-field input[type=password],.m-field select{width:100%;min-width:0;box-sizing:border-box}
+.smb-card{background:color-mix(in srgb,var(--tone) 45%,var(--card));border:1px solid var(--line);border-radius:6px;padding:16px;margin:8px 0 12px;display:flex;flex-direction:column;gap:14px}
+.smb-card input[type=text],.smb-card input[type=password],.smb-card select{background:var(--card);border:1px solid var(--line);min-height:38px;padding:7px 11px}
+.smb-sec{display:flex;flex-direction:column;gap:10px}
+.smb-sec+.smb-sec{border-top:1px solid var(--line);padding-top:14px}
+.field-action{display:flex;gap:6px;align-items:stretch;min-width:0}
+.field-action input[type=text]{flex:1 1 auto;min-width:0}
+.field-action button{flex:none;white-space:nowrap;min-height:38px;padding:6px 12px;font-size:13px;background:var(--card);border:1px solid var(--line)}
+.smb-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.smb-chips button{min-height:30px;padding:4px 11px;font-size:13px;font-weight:500;border-radius:999px;background:var(--card);border:1px solid var(--line)}
+.smb-chips button.active{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--card));color:var(--accent);font-weight:600}
+.smb-foot{display:flex;justify-content:flex-end;align-items:center;border-top:1px solid var(--line);padding-top:12px}
 .m-badge{font-size:12px;padding:2px 8px;border-radius:3px;background:var(--tone);color:var(--dim)}
 .m-badge.ok{color:var(--ok)}
 
 label.row,div.row{display:flex;align-items:center;gap:8px 14px;padding:12px 0;flex-wrap:wrap;min-height:62px;border-top:1px solid var(--line)}
 h2+.row,h2+[hidden]+.row,summary+.row,[role=tabpanel] section>.row:first-child{border-top:0}
-.row>span{flex:1 1 240px;min-width:0}
-.row>span{font-weight:600}.row b{font-weight:inherit}
+.row>span{flex:0 1 320px;min-width:0;font-weight:600}.row b{font-weight:inherit}
 .row small{display:block;color:var(--dim);font-size:13px;font-weight:400;line-height:1.5;max-width:44em}
 input,select,button{font:inherit;color:inherit;background:var(--tone);border:0;border-radius:3px;padding:8px 12px;min-height:40px}
 input[type=number]{width:92px;text-align:right}
@@ -128,12 +170,31 @@ button.main{background:var(--accent);color:var(--on)}
 button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .buttons{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
-#presets{display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:6px}
+#presets{display:grid;grid-template-columns:repeat(3,1fr);margin-bottom:6px}
 #presets button{text-align:left;padding:10px 14px;border-left:4px solid transparent}
-#presets button small{display:block;font-weight:400;color:var(--dim);font-size:13px}
+#presets button small{display:block;font-weight:400;color:var(--dim);font-size:12.5px;margin-top:2px}
 #presets button[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--card))}
 #presets button[aria-pressed=true] b{color:var(--accent)}
 #presetNote{margin:0 0 10px;font-size:13px}
+.tx-health{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:4px;margin:0 0 12px;border-left:4px solid var(--ok);background:color-mix(in srgb,var(--ok) 10%,var(--card));font-size:13.5px}
+.tx-health.warn{border-color:#d97706;background:color-mix(in srgb,#d97706 11%,var(--card))}
+.tx-health.bad{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 11%,var(--card))}
+.tx-health b{display:block;font-size:14px;margin-bottom:2px}
+.tx-health small{display:block;color:var(--dim);font-size:12.5px}
+.cycle-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:0 0 12px}
+.cycle-bar button{min-height:30px;padding:4px 10px;font-size:12.5px;font-weight:500;border-radius:999px;background:var(--tone);border:1px solid var(--line)}
+.cycle-bar button.active{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--card));color:var(--accent);font-weight:600}
+.cycle-meta{font-size:12.5px;color:var(--dim);margin:0 0 8px}
+.cal-box{border:1px solid var(--line);border-radius:6px;padding:12px 14px;margin:0 0 12px;background:color-mix(in srgb,var(--tone) 38%,var(--card))}
+.cal-head{display:flex;align-items:center;justify-content:flex-start;gap:10px 20px;flex-wrap:wrap}
+.cal-head b{font-size:14px}
+.cal-head small{display:block;font-size:12.5px;color:var(--dim)}
+#calTbl{margin-top:8px;font-size:13px;font-variant-numeric:tabular-nums}
+#calTbl th,#calTbl td{padding:5px 8px;text-align:right;border-top:1px solid var(--line)}
+#calTbl th:first-child,#calTbl td:first-child{text-align:left;padding-left:0}
+#calTbl tr:first-child th{border-top:0;color:var(--dim);font-weight:500;font-size:12px}
+#calTbl tr.best td{color:var(--ok);font-weight:600}
+#calTbl tr.fail td{color:var(--dim)}
 summary{cursor:pointer;padding:10px 0;font-weight:600}
 .more{border-top:1px solid var(--line)}
 .more summary{color:var(--accent)}
@@ -172,10 +233,10 @@ section{padding:16px 16px 10px}#panel{padding:16px}
 #songTitle{font-size:20px}#songTitle.long{font-size:16px}#songArtist{font-size:15px}#songPlace{grid-column:1/3}
 #idle{width:130px;margin:0 auto 10px}
 nav{grid-template-columns:repeat(4,1fr)}
-.src-tabs{grid-template-columns:1fr}
+.src-tabs{grid-template-columns:repeat(2,1fr)}
 .m-grid{grid-template-columns:1fr}
 .m-fmt{display:none}
-.row>span{flex-basis:170px}
+.row>span{flex:1 1 170px}
 .row>select,.row>input[type=text],.row>input[type=password]{flex:1 1 220px;width:auto}
 #presets{grid-template-columns:1fr 1fr}
 #speeds{font-size:13px}#speeds td{padding-left:4px}}
@@ -216,42 +277,98 @@ nav{grid-template-columns:repeat(4,1fr)}
   <h2 data-t="mTitle"></h2>
   <p class="dim" data-t="mHint" style="margin:0 0 12px"></p>
   <div class="src-tabs" role="tablist" id="mSrcTabs">
-    <button data-msrc="usb" aria-selected="true" data-t="mUsb"></button>
-    <button data-msrc="smb" aria-selected="false" data-t="mSmb"></button>
-    <button data-msrc="browser" aria-selected="false" data-t="mBrowser"></button>
+    <button data-msrc="albums" aria-selected="true" data-t="mAlbums"></button>
+    <button data-msrc="folders" aria-selected="false" data-t="mFolders"></button>
   </div>
 
-  <div id="mPane-usb">
+  <div id="mPane-albums">
+    <div class="alb-tools">
+      <div class="alb-search">
+        <input type="text" id="albSearch" autocomplete="off" spellcheck="false">
+        <button id="albSearchClear" hidden aria-label="Clear">×</button>
+      </div>
+      <div class="sz-grp" id="albSizeBtns" role="group">
+        <button data-sz="sm" data-t="szSm"></button>
+        <button data-sz="md" data-t="szMd"></button>
+        <button data-sz="lg" data-t="szLg"></button>
+      </div>
+      <button id="albScanBtn" data-t="albScan"></button>
+    </div>
+    <p class="dim" id="albSummary" style="margin:0 0 8px;font-size:13px"></p>
+    <details class="more" id="albFoldersBox">
+      <summary data-t="albFolders"></summary>
+      <div id="albFolderList"></div>
+      <p class="dim" id="albFolderHint" data-t="albFolderHint" style="margin:8px 0;font-size:13px"></p>
+    </details>
+
+    <div id="albWallWrap">
+      <div class="alb-grid sz-md" id="albGrid"></div>
+      <div class="alb-pager" id="albPager" hidden></div>
+      <p class="dim" id="albEmpty" style="margin:14px 0" hidden></p>
+    </div>
+
+    <div id="albDetail" hidden>
+      <div class="m-bar">
+        <button id="albBackBtn" data-t="albBack"></button>
+        <span class="m-crumb" id="albDetailCrumb"></span>
+      </div>
+      <div class="alb-head">
+        <div class="alb-art" id="albDetailArt"><img alt="" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22"/><circle cx="24" cy="24" r="14"/><circle cx="24" cy="24" r="5"/></svg></div>
+        <div class="alb-head-info">
+          <h3 id="albDetailTitle"></h3>
+          <p class="dim" id="albDetailMeta"></p>
+          <div class="buttons" style="margin:0"><button class="main" id="albPlayBtn" data-t="albPlay"></button></div>
+        </div>
+      </div>
+      <ul class="m-list" id="albTrackList"></ul>
+    </div>
+  </div>
+
+  <div id="mPane-folders" hidden>
+    <h3 class="m-subhead" data-t="mUsb"></h3>
     <div id="mUsbList"></div>
     <p class="dim" id="mUsbEmpty" data-t="mUsbEmpty" style="margin:8px 0"></p>
-  </div>
 
-  <div id="mPane-smb" hidden>
+    <h3 class="m-subhead" data-t="mSmb"></h3>
     <div id="mSmbList"></div>
     <p class="dim" id="mSmbEmpty" data-t="mSmbEmpty" style="margin:8px 0"></p>
     <details class="more" id="mSmbAddBox"><summary data-t="mSmbAdd"></summary>
-      <div class="m-grid">
-        <label><span data-t="mSmbName"></span><input type="text" id="smbName" placeholder="NAS Music"></label>
-        <label><span data-t="mSmbHost"></span><input type="text" id="smbHost" placeholder="192.168.1.10"></label>
-        <label><span data-t="mSmbShare"></span><input type="text" id="smbShare" placeholder="music"></label>
-        <label><span data-t="mSmbVer"></span><select id="smbVer"><option value="" data-t="mSmbAuto"></option><option value="3.0">SMB 3.0</option><option value="2.1">SMB 2.1</option></select></label>
-        <label><span data-t="mSmbUser"></span><input type="text" id="smbUser" autocomplete="off"></label>
-        <label><span data-t="mSmbPass"></span><input type="password" id="smbPass" autocomplete="off"></label>
+      <div class="smb-card">
+        <div class="smb-sec">
+          <div class="m-grid">
+            <div class="m-field">
+              <label for="smbHost" data-t="mSmbHost"></label>
+              <div class="field-action">
+                <input type="text" id="smbHost" placeholder="192.168.1.10">
+                <button type="button" id="smbScanBtn" data-t="mSmbScan"></button>
+              </div>
+            </div>
+            <label><span data-t="mSmbVer"></span><select id="smbVer"><option value="" data-t="mSmbAuto"></option><option value="3.0">SMB 3.0</option><option value="2.1">SMB 2.1</option></select></label>
+          </div>
+          <div class="smb-chips" id="smbFoundHosts" hidden></div>
+          <div class="m-grid">
+            <label><span data-t="mSmbUser"></span><input type="text" id="smbUser" autocomplete="off"></label>
+            <label><span data-t="mSmbPass"></span><input type="password" id="smbPass" autocomplete="off"></label>
+          </div>
+        </div>
+        <div class="smb-sec">
+          <div class="m-grid">
+            <div class="m-field">
+              <label for="smbShare" data-t="mSmbShare"></label>
+              <div class="field-action">
+                <input type="text" id="smbShare" placeholder="music">
+                <button type="button" id="smbListSharesBtn" data-t="mSmbListShares"></button>
+              </div>
+            </div>
+            <label><span data-t="mSmbName"></span><input type="text" id="smbName" placeholder="NAS Music"></label>
+          </div>
+          <div class="smb-chips" id="smbFoundShares" hidden></div>
+        </div>
+        <div class="smb-foot">
+          <button type="button" class="main" id="smbSaveBtn" data-t="mSmbConnect"></button>
+        </div>
       </div>
-      <div class="buttons"><button class="main" id="smbSaveBtn" data-t="mSmbConnect"></button></div>
     </details>
-  </div>
-
-  <div id="mPane-browser" hidden>
-    <p class="dim" data-t="mBrHint" style="margin:0 0 10px"></p>
-    <div class="buttons">
-      <button class="main" id="brPickBtn" data-t="mBrPick"></button>
-      <button id="brPlayAllBtn" data-t="mPlayFolder" hidden></button>
-      <button id="brStopBtn" data-t="mStop" hidden></button>
-    </div>
-    <input type="file" id="brDirInput" webkitdirectory multiple hidden>
-    <p class="dim" id="brStatus" style="margin:6px 0"></p>
-    <ul class="m-list" id="brTrackList"></ul>
   </div>
 </section>
 
@@ -259,6 +376,7 @@ nav{grid-template-columns:repeat(4,1fr)}
   <div class="m-bar">
     <button id="mUpBtn" data-t="mUp"></button>
     <span class="m-crumb" id="mCrumb"></span>
+    <button id="mImportFolderBtn" data-t="mImportFolder"></button>
     <button class="main" id="mPlayFolderBtn" data-t="mPlayFolder"></button>
     <button id="mStopBtn" data-t="mStop" hidden></button>
   </div>
@@ -338,18 +456,32 @@ nav{grid-template-columns:repeat(4,1fr)}
 <div role="tabpanel" id="page-transport" hidden>
 <section>
   <h2 data-t="transport"></h2>
+  <div class="tx-health" id="txHealth" hidden><div><b id="txHealthTitle"></b><small id="txHealthDesc"></small></div></div>
+  <div class="cal-box">
+    <div class="cal-head">
+      <div><b data-t="calTitle"></b><small id="calNote" data-t="calHint"></small></div>
+      <button type="button" id="calBtn" data-t="calStart"></button>
+    </div>
+    <div class="bar" id="calBar" hidden style="margin-top:8px"><i></i></div>
+    <table id="calTbl" hidden></table>
+  </div>
   <div class="buttons" id="presets"></div>
   <p class="dim" id="presetNote" data-t="presetNone"></p>
   <label class="row"><span data-t="pacing"></span><select data-s="transport.pacing"><option value="auto" data-t="pAuto"></option><option value="fixed" data-t="pFixed"></option><option value="random" data-t="pRandom"></option></select></label>
-  <label class="row" data-show="fixed random"><span><b data-t="interval"></b><small data-t="intervalHint"></small></span><input type="number" min="100" max="100000" step="50" data-s="transport.interval_us"><i class="unit">µs</i></label>
-  <label class="row" data-show="random"><span data-t="intervalMin"></span><input type="number" min="100" max="100000" step="50" data-s="transport.interval_min_us"><i class="unit">µs</i></label>
+  <label class="row" data-show="fixed"><span><b data-t="singlePkt"></b><small id="singlePktHint" data-t="singlePktHint"></small></span><input type="checkbox" data-s="transport.single_packet"></label>
+  <label class="row" data-show="fixed random"><span><b data-t="interval"></b><small data-t="intervalHint"></small></span><input type="number" min="50" max="100000" step="10" data-s="transport.interval_us"><i class="unit">µs</i></label>
+  <div data-show="fixed">
+    <div class="cycle-bar" id="cycleBar"></div>
+    <p class="cycle-meta" id="cycleMeta"></p>
+  </div>
+  <label class="row" data-show="random"><span data-t="intervalMin"></span><input type="number" min="50" max="100000" step="10" data-s="transport.interval_min_us"><i class="unit">µs</i></label>
   <label class="row"><span><b data-t="buffer"></b><small data-t="bufferHint"></small></span><input type="number" min="50" max="4000" step="50" data-s="transport.buffer_ms"><i class="unit">ms</i></label>
   <div class="row" id="grownRow" hidden><span id="grown"></span><button id="grownReset" data-t="bufferReset"></button></div>
   <label class="row"><span><b data-t="bufferAuto"></b><small data-t="bufferAutoHint"></small></span><input type="checkbox" data-s="transport.buffer_auto"></label>
   <label class="row" id="bufferMax"><span data-t="bufferMax"></span><input type="number" min="100" max="4000" step="100" data-s="transport.buffer_max_ms"><i class="unit">ms</i></label>
   <details class="more"><summary data-t="advanced"></summary>
-  <label class="row"><span><b data-t="limit"></b><small data-t="limitHint"></small></span><input type="number" min="50" max="10000" step="50" data-s="transport.limit_us"><i class="unit">µs</i></label>
-  <label class="row"><span><b data-t="mtu"></b><small id="mtuHint"></small></span><input type="number" min="576" max="9000" step="1" data-s="transport.mtu"><i class="unit">B</i></label>
+  <label class="row"><span><b data-t="limit"></b><small data-t="limitHint"></small></span><input type="number" min="50" max="10000" step="10" data-s="transport.limit_us"><i class="unit">µs</i></label>
+  <label class="row"><span><b data-t="mtu"></b><small id="mtuHint"></small></span><input type="number" min="128" max="9000" step="1" data-s="transport.mtu"><i class="unit">B</i></label>
   <label class="row"><span data-t="info"></span><input type="number" min="2000" max="500000" step="1000" data-s="transport.info_us"><i class="unit">µs</i></label>
   <label class="row"><span data-t="delay"></span><input type="number" min="0" max="5000" step="50" data-s="transport.start_delay_ms"><i class="unit">ms</i></label>
   <label class="row"><span data-t="timing"></span><select data-s="transport.timing"><option value="precise" data-t="tPrecise"></option><option value="light" data-t="tLight"></option></select></label>
@@ -429,19 +561,20 @@ spVol:'Spotify 音量',spVolHint:'音量在升頻前調整',spVolApp:'由 Spotif
 spForget:'中斷 Spotify 帳號連結',spForgetAsk:'中斷這台裝置與 Spotify 帳號的連結？之後要再從 Spotify App 選一次這台裝置。',spRemoveAsk:'移除 Soloist 程式？',spKeyAsk:'移除 API 金鑰？',spOpen:'在 Spotify 開啟',
 spStates:{off:'',no_program:'還缺 Soloist 程式。Spotify 不允許附在 rooNAA 裡，要由你自己下載再上傳。',no_key:'還缺 API 金鑰。',starting:'正在啟動…',waiting:'準備好了。請在 Spotify App 的裝置清單選這台裝置。看不到時，請確認 App 和這台裝置在同一個網路，並關閉 VPN。',ready:'已連結 Spotify 帳號，可以播放。',expired:'Soloist 這一版已到期，請下載新版再上傳。',too_old:'Soloist 這一版太舊，請下載新版再上傳。',failed:'Soloist 無法執行，稍後會自動再試。'},spTiers:{low:'低音質',normal:'標準音質',high:'高音質（160 kbps）',very_high:'極高音質（320 kbps）',lossless:'無損'},spNoTier:'Spotify 沒有回報音質',spLossy:'目前播放的不是無損音質。請在 Spotify App 播放到這台裝置時，打開裝置清單，看看有沒有「變更音質設定」並選「無損」。帳號與歌曲也要有無損版本，Podcast 沒有。',spHidden:'不過 Soloist 沒有在網路上公開這台裝置，請把「顯示紀錄」的內容提供給開發者。',spClock:'還沒取得正確時間，請確認這台裝置能連上網際網路。稍後會自動再試。',spErr:{busy:'rooPlayer 正在播放，所以 Spotify 暫停了',rate:'DAC 不支援這首歌的取樣率',no_device:'沒有找到 DAC',device_lost:'DAC 已中斷連線',device_error:'無法開啟 DAC'},
 upPart:n=>`正在上傳… ${n}%`,upSave:'已傳完，正在檢查並存到記憶卡…',upRead:'瀏覽器讀不到這個檔案，請重新下載，或先複製到桌面再上傳',upCut:n=>`傳到 ${n}% 時連線中斷，請再試一次。原因可以看「裝置」分頁的「顯示紀錄」`,upLarge:n=>`檔案有 ${n} MB，超過這台裝置的上限`,controls:'播放控制',press:{previous:'上一首',play:'播放',pause:'暫停',next:'下一首',restart:'回到開頭'},controlOld:'這個版本的 rooPlayer 還不能從這裡控制',controlNoNext:'播放 App 沒有把下一首交給 rooNAA，請在 App 上換歌',controlNo:'現在沒有辦法這樣做',tabMusic:'音樂',tabSource:'音源',tabTransport:'傳輸',
-mTitle:'資料夾音樂播放',mHint:'選擇 USB 外接碟、NAS 共用資料夾或電腦／手機資料夾，依檔案內嵌的 Disc／Track 編號優先排序並依序播放。支援 FLAC、WAV、AIFF、ALAC、MP3、AAC、OGG 與原生 DSD（DSF／DFF）。',
-mUsb:'USB 儲存裝置',mSmb:'NAS / SMB 共用',mBrowser:'電腦／手機資料夾',
+mTitle:'音樂播放',mHint:'建立專屬專輯庫（含封面牆與搜尋），或於「音樂資料夾管理」設定與瀏覽 USB 外接碟、NAS 共用資料夾。支援 FLAC、WAV、AIFF、ALAC、MP3、AAC、OGG 與原生 DSD（DSF／DFF）。',
+mAlbums:'專輯庫',mFolders:'音樂資料夾管理',mUsb:'USB 儲存裝置',mSmb:'NAS / SMB 共用',
+szSm:'小',szMd:'中',szLg:'大',albScan:'重新掃描',albScanning:n=>`正在掃描資料夾… 已讀取 ${n} 首`,albCount:(a,tr)=>`共 ${a} 張專輯 · ${tr} 首曲目`,albSearchPh:'搜尋專輯、演出者或曲名…',albFolders:'管理匯入資料夾',albFolderHint:'請至「音樂資料夾管理」瀏覽 USB 或 NAS 資料夾並按「＋ 匯入專輯庫」，即可自動掃描所有子資料夾。',albEmpty:'尚未匯入任何音樂資料夾。請先至「音樂資料夾管理」匯入資料夾。',albNoMatch:'找不到符合搜尋條件的專輯',albBack:'← 返回專輯牆',albPlay:'▶ 播放整張專輯',mImportFolder:'＋ 匯入專輯庫',mImported:'已加入專輯庫並開始掃描',albTracks:n=>`${n} 首`,albPrev:'‹ 上一頁',albNext:'下一頁 ›',albPageInfo:(p,tot)=>`第 ${p} / ${tot} 頁`,
 mUsbEmpty:'尚未偵測到 USB 隨身碟或外接硬碟。插入樹莓派 USB 孔後會自動以唯讀模式掛載。',mBrowse:'瀏覽',mEject:'安全退出',mMounted:'已掛載',mNotMounted:'未掛載',
-mSmbEmpty:'尚未設定 NAS 網路共用資料夾。',mSmbAdd:'新增 NAS 共用資料夾',mSmbName:'顯示名稱',mSmbHost:'主機 IP 或名稱',mSmbShare:'共用資料夾名稱',mSmbVer:'SMB 版本',mSmbAuto:'自動協商',mSmbUser:'帳號（訪客可留空）',mSmbPass:'密碼',mSmbConnect:'儲存並連線',mSmbConnBtn:'連線',mSmbDiscBtn:'中斷',mSmbDelAsk:'移除這個 NAS 共用設定？',
-mBrHint:'從這台電腦或手機選擇一個音樂資料夾，由瀏覽器依序串流至 rooNAA 播放（播放期間請保持此分頁開啟）。',mBrPick:'選擇資料夾',mBrReading:n=>`正在讀取 ${n} 個音訊檔的 Disc / Track 標籤…`,mBrReady:(f,n)=>`資料夾「${f}」共 ${n} 首（已依 Disc / Track 排序）`,mBrSending:(i,n,name)=>`正在傳送第 ${i}/${n} 首：${name}`,mBrEmpty:'所選資料夾內沒有支援的音訊檔案',
+mSmbEmpty:'尚未設定 NAS 網路共用資料夾。',mSmbAdd:'新增 NAS 共用資料夾',mSmbScan:'掃描區網主機',mSmbScanning:'正在掃描區網內支援 SMB 的主機…',mSmbNoHosts:'找不到開啟 SMB（445 埠）的主機',mSmbListShares:'列出共用資料夾',mSmbListing:'正在讀取共用資料夾清單…',mSmbNoShares:'該主機沒有可用的共用資料夾（或帳密權限不足）',mSmbNeedHost:'請先輸入或選擇主機 IP',mSmbName:'顯示名稱',mSmbHost:'主機 IP 或名稱',mSmbShare:'共用資料夾名稱',mSmbVer:'SMB 版本',mSmbAuto:'自動協商',mSmbUser:'帳號（訪客可留空）',mSmbPass:'密碼',mSmbConnect:'儲存並連線',mSmbConnBtn:'連線',mSmbDiscBtn:'中斷',mSmbDelAsk:'移除這個 NAS 共用設定？',
+mBrHint:'從這台電腦或手機選擇一個音樂資料夾，由瀏覽器依序串流至 rooNAA 播放（播放期間請保持此分頁開啟）。註：瀏覽器跳出「上傳檔案」提示僅為本機讀取授權，實際會逐首邊傳邊播，不會一次上傳全部檔案。',mBrPick:'選擇資料夾',mBrReading:n=>`正在讀取 ${n} 個音訊檔的 Disc / Track 標籤…`,mBrReady:(f,n)=>`資料夾「${f}」共 ${n} 首（已依 Disc / Track 排序）`,mBrSending:(i,n,name)=>`正在傳送第 ${i}/${n} 首：${name}`,mBrEmpty:'所選資料夾內沒有支援的音訊檔案',
 mUp:'↑ 上一層',mPlayFolder:'▶ 播放此資料夾',mStop:'■ 停止',mEmptyDir:'此資料夾內沒有子資料夾或支援的音訊檔案',mQueueTitle:(f,i,n)=>`正在播放佇列：${f}（${i}/${n}）`,mSrcLabel:{usb:'USB 儲存裝置',smb:'NAS (SMB)',browser:'本機資料夾'},
 localErr:{busy:'rooPlayer 正在播放，無法啟動本機音樂播放',format:'不支援這個檔案格式',channels:'只支援單聲道與立體聲',rate:'DAC 不支援這個取樣率',no_device:'沒有找到 DAC',device_lost:'DAC 已中斷連線',device_error:'無法開啟 DAC',empty_folder:'此資料夾內沒有可播放的音訊檔案'},yes:'確定',no:'取消',advanced:'進階設定',presetNone:'目前是自訂的組合',presetBuffer:n=>`緩衝 ${n} ms`,facts:'詳細數據',source:'來源',up:'升頻',upHint:'處理 44.1、48、88.2 與 96 kHz 的 PCM，由樹莓派計算。更高的取樣率、原生 DSD，以及 rooPlayer 傳來的所有音訊（Roo Bridge 或 DLNA）都原樣送出，要升頻請在 rooPlayer 設定。Spotify Connect 要在「音源」分頁另外開啟。',upMode:'升頻方式',upOff:'關閉（原樣送出）',upPcm:'PCM 取樣率',upPcmHint:'DAC 不支援時改用較低的一級',upDsd:'DSD 規格',upMod:'調變器',upModHint:'超淨補償的優點在 DSD64。DSD128 以上，7 階標準在這裡的量測比較好，負載也低',
-sdm5:'5 階標準',sdm7:'7 階標準',ec5:'5 階超淨補償',ec7:'7 階超淨補償',upFilter:'濾波器',filters:{'precise-linear':'精準・線性相位','precise-min':'精準・最小相位','smooth-linear':'平滑・線性相位','smooth-min':'平滑・最小相位','gauss-long':'高斯・長階','wide':'精準・寬頻','apodizing':'切趾・陡降','sinc-m':'百萬階 Sinc'},sincNote:'按下播放後會晚約 1 秒才有聲音',
+sdm5:'5 階標準',sdm7:'7 階標準',ec5:'5 階超淨補償',ec7:'7 階超淨補償',upFilter:'濾波器',filters:{'precise-linear':'精準・線性相位','precise-min':'精準・最小相位','smooth-linear':'平滑・線性相位','smooth-min':'平滑・最小相位','gauss-long':'高斯・長階','hqp-psg-long-mp':'高斯・最小相位','wide':'精準・寬頻','apodizing':'切趾・陡降','sinc-m':'百萬階 Sinc'},sincNote:'按下播放後會晚約 1 秒才有聲音',
 upFamily:'48 / 96 kHz 音源的 DSD',upFamilyHint:'播放 48 或 96 kHz 音源沒有聲音或有雜音時，改用 44.1 kHz 系列',familyOwn:'48 kHz 系列',familyCd:'44.1 kHz 系列',upRoom:'音量餘量',upRoomHint:'升頻前先降低音量，避免峰值超過上限。−3 dB 時 DSD 不會壓縮峰值',
 speed:'測試這台樹莓派的速度',speedNone:'還沒有測試。測試約需半分鐘，要先停止播放。',speedRun:'測試中，請先不要播放…',speedBusy:'請先停止播放，再測試速度',speedDone:n=>`數字是計算速度，1 為剛好跟上播放。達到 ${n} 才會使用。`,speedClock:n=>`測試時的處理器時脈：${n} MHz。`,boost:'處理器 1.8 GHz',boostHint:'約快兩成，但也更熱，請先加裝散熱片或風扇。改變後會重新啟動並重測速度',boostNot:'已開啟，但這塊板子沒有跑到 1.8 GHz',boostOn:'開啟 1.8 GHz？樹莓派會更熱，並會重新啟動，播放會中斷。',boostOff:'改回 1.5 GHz？樹莓派會重新啟動，播放會中斷。',cpu_:'處理器時脈',weak:'（供電不足）',tooSlow:x=>`這台樹莓派跑不動這個組合，會改用 ${x}`,tooSlowAll:'這台樹莓派跑不動這款調變器，會原樣送出',filterSlow:'這台樹莓派跑不動，會改用「精準・線性相位」',notFast:'跑不動',
 upTo:x=>`樹莓派升頻到 ${x}`,upLoad:'升頻負載',upLimited:'超過上限的取樣',upSlow:'樹莓派來不及計算，請改用較低的 DSD 規格或較簡單的調變器',upUntouched:'原樣送出',upPlayer:'來源是 rooPlayer，直接輸出，不升頻',throttled:'（已降速）',
 screen:'HDMI 螢幕',screenNone:'開機時沒有偵測到螢幕。接上 HDMI 螢幕後，請重新啟動這台裝置。',screenOn:'顯示封面與歌曲資訊',screenOff:'沒有播放時關閉畫面',screenOffHint:'0 為一直顯示',minutes:'分鐘',screenLang:'螢幕文字',
-transport:'Roo Bridge 傳輸',pacing:'送出方式',pAuto:'平均（每次一個滿封包）',pFixed:'固定間隔',pRandom:'隨機間隔',interval:'封包間隔',intervalHint:'間隔內的資料超過一個封包時，會連續送出幾個',intervalMin:'隨機間隔的下限',limit:'最短間隔',limitHint:'電腦負荷太高時加長',mtu:'封包大小上限',mtuHint:n=>`這台裝置的網路最大 ${n}`,buffer:'緩衝長度',bufferHint:'聲音中斷時加長，Wi-Fi 需要較長',bufferAuto:'自動加長緩衝',bufferAutoHint:'rooPlayer 傳來的資料延遲到緩衝快用完時，自動加長，之後保持這個長度。重新選一次長度就會回到設定值',bufferMax:'自動加長的上限',bufferGrown:(now,set)=>`目前 ${now} ms，傳輸不穩時自動加長。設定值是 ${set} ms`,bufferWifi:n=>`目前 ${n} ms，因為這台裝置使用 Wi-Fi`,bufferReset:'恢復設定值',info:'狀態回報週期',delay:'開始前的等待',timing:'電腦端的計時',tPrecise:'精準（佔用一個核心）',tLight:'省電',cpu:'電腦端指定核心（-1 為自動）',
+transport:'Roo Bridge 傳輸',pacing:'送出方式',pAuto:'平均（每次一個滿封包）',pFixed:'固定間隔（Cycle Time）',pRandom:'隨機間隔',singlePkt:'單微封包週期模式（Diretta 風格）',singlePktHint:'每個週期強制只送 1 個微封包，並開啟樹莓派有線網卡「一包一喚醒」以壓低電源低頻脈衝（僅限有線網路）',singlePktWifi:'目前使用 Wi-Fi，為避免斷音已自動停用微封包模式',cycleMeta:(us,khz,dsdB)=>`目前週期 ${us} µs → 切換基頻 ${khz} · DSD512 每包約 ${dsdB} B（週期越短、雜訊頻率越高；若出現抖動可往左調長一格）`,txOk:'連線節奏極佳',txOkDesc:(avg,jit)=>`實測平均間隔 ${avg}、1–99% 抖動 ${jit}、零遺失零中斷`,txWarn:'略微抖動',txWarnDesc:(jit,resent)=>`抖動 ${jit}、補送 ${resent} 次 — 建議加長週期一格或確認電腦端開啟精準計時`,txBad:'負載過高或曾中斷',txBadDesc:u=>`已發生 ${u} 次中斷 — 建議調長週期（如 200 µs）或改用「平均」模式`,calTitle:'自動尋找最佳週期（Auto Calibration）',calHint:'透過 rooPlayer 播放音樂時按下開始，系統將依序實測 500 → 50 µs 抖動與遺失，自動鎖定最低抖動的甜蜜點',calStart:'開始自動校準',calStop:'停止校準',calNeedPlay:'請先以 rooPlayer 透過 Roo Bridge 播放音樂（有線網路）',calWifi:'Wi-Fi 連線不適用微封包自動校準',calStep:(u,i,n)=>`正在實測 ${u} µs（${i}/${n}）… 播放中請勿暫停`,calDone:(u,f,j)=>`已鎖定最佳週期：${u} µs（${f}），1–99% 抖動僅 ${j}`,calFallback:'所有微封包週期皆出現抖動或遺失，已自動切回穩定的「平均（標準）」模式',calCols:['週期','基頻','實測平均','1–99% 抖動','補送/中斷','判定'],calPass:'通過',calBest:'最佳 ★',calFail:'抖動過高',interval:'封包間隔（Cycle Time）',intervalHint:'開啟單微封包模式時即為週期性雜訊基頻調諧參數',intervalMin:'隨機間隔的下限',limit:'最短間隔',limitHint:'電腦負荷太高時加長',mtu:'封包大小上限',mtuHint:n=>`這台裝置的網路最大 ${n}`,buffer:'緩衝長度',bufferHint:'聲音中斷時加長，Wi-Fi 需要較長',bufferAuto:'自動加長緩衝',bufferAutoHint:'rooPlayer 傳來的資料延遲到緩衝快用完時，自動加長，之後保持這個長度。重新選一次長度就會回到設定值',bufferMax:'自動加長的上限',bufferGrown:(now,set)=>`目前 ${now} ms，傳輸不穩時自動加長。設定值是 ${set} ms`,bufferWifi:n=>`目前 ${n} ms，因為這台裝置使用 Wi-Fi`,bufferReset:'恢復設定值',info:'狀態回報週期',delay:'開始前的等待',timing:'電腦端的計時',tPrecise:'精準（佔用一個核心）',tLight:'省電',cpu:'電腦端指定核心（-1 為自動）',
 jumbo:'Jumbo Frame',jumboHint:'一次送較大的封包，最大 9000。電腦的網路卡和交換器也要支援並開啟。不支援時會自動改回 1500',jumboAsk:'變更 Jumbo Frame 需要重新啟動，現在重新啟動？',wifiHint:'沒有插網路線時才使用。插上網路線就會改用有線',wifiAsk:on=>on?'開啟 Wi-Fi 需要重新啟動，現在重新啟動？':'關閉 Wi-Fi 並重新啟動？沒有插網路線時會連不到這台裝置。',
 country:'國家或地區',countryHint:'決定可以使用的頻道',ssid:'網路',otherName:'網路名稱',otherItem:'輸入其他名稱…',chooseItem:'請選擇',password:'密碼',join:'連線',scan:'重新搜尋',forget:'忘記這個網路',forgetAsk:'忘記這個網路？',noSupport:'（不支援的加密方式）',keySaved:'已儲存，要更換時再輸入',badPassword:'密碼要 8 到 63 個英文、數字或符號',badName:'請選擇網路',
 wifiDsd:'Wi-Fi 的緩衝至少 2000 ms。DSD512 需要約 50 Mbit/s，而且電腦也用 Wi-Fi 時，資料要在空中傳兩次。聲音中斷時請改用有線、5 GHz，或降低 DSD 規格。',
@@ -451,7 +584,7 @@ updates:'軟體更新',updMode:'有新版本時',updModeHint:'每天向 GitHub �
 updAsk:v=>`安裝 ${v}？完成後會重新啟動，約需一兩分鐘，期間不能播放。設定會保留。`,updNow:v=>`目前是 ${v}`,updLatest:'，已是最新版本',updNew:v=>`有新版本 ${v}`,updFailed:v=>`${v} 無法在這台裝置正常執行，已恢復原本的版本。`,
 updPhases:{checking:'正在檢查…',downloading:'正在下載…',installing:'正在檢查並存到記憶卡，請勿拔電…',waiting:'已安裝，停止播放後會重新啟動'},
 updErr:{network:'連不到 GitHub，請確認這台裝置能連上網際網路',clock:'還沒取得正確時間，請確認這台裝置能連上網際網路',no_release:'GitHub 上還沒有可用的版本',signature:'下載的檔案不是由 rooNAA 的作者簽署，或內容不完整，沒有安裝',interrupted:'開始播放，所以停止下載。停止播放後可再安裝',playing:'請先停止播放，再安裝',nothing:'目前沒有新版本',does_not_run:'新版本無法在這台裝置執行，沒有安裝',room:'記憶卡空間不足，沒有安裝',busy:'正在安裝另一個版本',card:'無法寫入記憶卡，沒有安裝',no_key:'這個版本沒有更新金鑰，只能從檔案更新'},original:'恢復原始版本',log:'顯示紀錄',
-presets:{even:'平均',low:'低延遲',safe:'寬鬆',burst:'對照（成批送出）'},
+presets:{even:'平均（標準）',micro:'極淨微封包',ultra:'超靜音高頻',low:'低延遲',safe:'寬鬆（Wi-Fi）',burst:'對照（成批送出）'},presetSub:{even:'通用有線 · 緩衝 500 ms',micro:'100 µs (10 kHz) · 一包一喚醒',ultra:'50 µs (20 kHz) · 需穩定有線',low:'緩衝 200 ms · 快速回應',safe:'緩衝 2000 ms · 適合 Wi-Fi',burst:'20 ms 成批 · A/B 對照用'},
 idle:'等待播放',noDac:'沒有找到 DAC',noDacHint:'請確認 DAC 已開機，並用 USB 線接到樹莓派',buffering:'緩衝中',playing:'播放中',paused:'暫停',ended:'播放完畢',offline:'連不到這台裝置',
 sender:'來源',buffered:'緩衝',avg:'平均間隔',range:'間隔範圍（1–99%）',max:'最長間隔',lost:'遺失／補送',under:'中斷',temp:'溫度',link:'網路',clock:'每秒封包',
 pcm:'PCM',native:'原生 DSD',dop:'DoP',none:'不支援',bits:n=>`最高 ${n} bit`,exact:'位元完整',inexact:'位元數受 DAC 限制',fw:'韌體',volume:n=>`音量 ${n} dB`,
@@ -467,19 +600,20 @@ spVol:'Spotify volume',spVolHint:'The volume is applied before upsampling',spVol
 spForget:'Disconnect the Spotify account',spForgetAsk:'Disconnect this device from the Spotify account? To play again, choose this device in the Spotify app.',spRemoveAsk:'Remove the Soloist program?',spKeyAsk:'Remove the API key?',spOpen:'Open in Spotify',
 spStates:{off:'',no_program:'The Soloist program is missing. Spotify does not allow it to be part of rooNAA, so you download and upload it yourself.',no_key:'The API key is missing.',starting:'Starting…',waiting:'Ready. Choose this device in the device list of the Spotify app. If it is not there, check that both are in the same network and switch off any VPN.',ready:'Connected to a Spotify account and ready to play.',expired:'This version of Soloist has expired. Download and upload a new one.',too_old:'This version of Soloist is too old. Download and upload a new one.',failed:'Soloist cannot run. It is tried again shortly.'},spTiers:{low:'Low quality',normal:'Normal quality',high:'High quality (160 kbps)',very_high:'Very high quality (320 kbps)',lossless:'Lossless'},spNoTier:'Quality not reported by Spotify',spLossy:'This is not playing in lossless quality. While the Spotify app plays to this device, open its device list and see if there are quality settings to choose Lossless. The account and the song need to have it too. Podcasts do not.',spHidden:'But Soloist did not announce this device in the network. See the log.',spClock:'The right time is not known yet. Check that this device reaches the internet. It is tried again shortly.',spErr:{busy:'rooPlayer is playing, so Spotify was paused',rate:'The DAC does not support the sample rate of this song',no_device:'No DAC found',device_lost:'The DAC was disconnected',device_error:'The DAC cannot be opened'},
 upPart:n=>`Uploading… ${n}%`,upSave:'Sent. Checking it and saving it to the card…',upRead:'The browser cannot read this file. Download it again, or copy it to the desktop first',upCut:n=>`The connection broke off at ${n}%. Try again. “Show log” on the Device tab may tell the reason`,upLarge:n=>`The file has ${n} MB, which is more than this device takes`,controls:'Playback',press:{previous:'Previous',play:'Play',pause:'Pause',next:'Next',restart:'Back to the start'},controlOld:'This version of rooPlayer cannot be controlled from here yet',controlNoNext:'The app did not hand over a next song. Change songs in the app',controlNo:'This is not possible now',tabMusic:'Music',tabSource:'Sources',tabTransport:'Transport',
-mTitle:'Folder Music Playback',mHint:'Select a USB drive, NAS SMB share, or a local folder from your computer/phone. Tracks are sorted by embedded Disc / Track tags first and played sequentially (FLAC, WAV, AIFF, ALAC, MP3, AAC, OGG, DSF, DFF).',
-mUsb:'USB Drive',mSmb:'NAS / SMB Share',mBrowser:'Local Folder',
+mTitle:'Music Playback',mHint:'Build a standalone Album Library with cover wall & search, or manage USB drives and NAS SMB shares in Music Folders. Supports FLAC, WAV, AIFF, ALAC, MP3, AAC, OGG, DSF, and DFF.',
+mAlbums:'Albums',mFolders:'Music Folders',mUsb:'USB Drive',mSmb:'NAS / SMB Share',
+szSm:'S',szMd:'M',szLg:'L',albScan:'Rescan',albScanning:n=>`Scanning folders… ${n} tracks read`,albCount:(a,tr)=>`${a} albums · ${tr} tracks`,albSearchPh:'Search albums, artists or tracks…',albFolders:'Imported folders',albFolderHint:'Open “Music Folders”, browse a USB or NAS folder, and click “+ Import to Library” to scan all subfolders.',albEmpty:'No folders imported yet. Import a folder from “Music Folders”.',albNoMatch:'No matching albums found',albBack:'← Back to albums',albPlay:'▶ Play album',mImportFolder:'+ Import to Library',mImported:'Added to library and scanning…',albTracks:n=>`${n} tracks`,albPrev:'‹ Prev',albNext:'Next ›',albPageInfo:(p,tot)=>`Page ${p} / ${tot}`,
 mUsbEmpty:'No USB drive detected. Plug a USB drive into the Raspberry Pi to auto-mount read-only.',mBrowse:'Browse',mEject:'Safely eject',mMounted:'Mounted',mNotMounted:'Not mounted',
-mSmbEmpty:'No NAS SMB shares configured yet.',mSmbAdd:'Add NAS SMB share',mSmbName:'Display name',mSmbHost:'Host IP or name',mSmbShare:'Share name',mSmbVer:'SMB version',mSmbAuto:'Auto',mSmbUser:'Username (blank for guest)',mSmbPass:'Password',mSmbConnect:'Save & Connect',mSmbConnBtn:'Connect',mSmbDiscBtn:'Disconnect',mSmbDelAsk:'Remove this NAS share?',
-mBrHint:'Pick a music folder on this computer or phone to stream sequentially to rooNAA (keep this browser tab open while playing).',mBrPick:'Choose folder',mBrReading:n=>`Reading Disc / Track tags for ${n} audio files…`,mBrReady:(f,n)=>`Folder “${f}” — ${n} tracks (sorted by Disc / Track)`,mBrSending:(i,n,name)=>`Streaming track ${i}/${n}: ${name}`,mBrEmpty:'No supported audio files found in the selected folder',
+mSmbEmpty:'No NAS SMB shares configured yet.',mSmbAdd:'Add NAS SMB share',mSmbScan:'Scan LAN hosts',mSmbScanning:'Scanning LAN for SMB hosts…',mSmbNoHosts:'No SMB (port 445) hosts found on the LAN',mSmbListShares:'List shared folders',mSmbListing:'Listing shared folders…',mSmbNoShares:'No shared folders found (or check username/password)',mSmbNeedHost:'Enter or pick a host IP first',mSmbName:'Display name',mSmbHost:'Host IP or name',mSmbShare:'Share name',mSmbVer:'SMB version',mSmbAuto:'Auto',mSmbUser:'Username (blank for guest)',mSmbPass:'Password',mSmbConnect:'Save & Connect',mSmbConnBtn:'Connect',mSmbDiscBtn:'Disconnect',mSmbDelAsk:'Remove this NAS share?',
+mBrHint:'Pick a music folder on this computer or phone to stream sequentially to rooNAA (keep this browser tab open while playing). Note: the browser’s “Upload files” prompt only grants local read access—tracks are streamed one by one, not uploaded all at once.',mBrPick:'Choose folder',mBrReading:n=>`Reading Disc / Track tags for ${n} audio files…`,mBrReady:(f,n)=>`Folder “${f}” — ${n} tracks (sorted by Disc / Track)`,mBrSending:(i,n,name)=>`Streaming track ${i}/${n}: ${name}`,mBrEmpty:'No supported audio files found in the selected folder',
 mUp:'↑ Up',mPlayFolder:'▶ Play folder',mStop:'■ Stop',mEmptyDir:'No subfolders or supported audio files here',mQueueTitle:(f,i,n)=>`Playing queue: ${f} (${i}/${n})`,mSrcLabel:{usb:'USB Drive',smb:'NAS (SMB)',browser:'Local Folder'},
 localErr:{busy:'rooPlayer is playing, so folder playback was not accepted',format:'This file format is not supported',channels:'Only mono and stereo are supported',rate:'The DAC does not support this sample rate',no_device:'No DAC found',device_lost:'The DAC was disconnected',device_error:'The DAC cannot be opened',empty_folder:'No playable audio files in this folder'},yes:'OK',no:'Cancel',advanced:'Advanced settings',presetNone:'These are your own settings',presetBuffer:n=>`${n} ms buffer`,facts:'Details',source:'Source',up:'Upsampling',upHint:'For PCM of 44.1, 48, 88.2 and 96 kHz, calculated by the Raspberry Pi. Higher sample rates, native DSD, and everything from rooPlayer (Roo Bridge or DLNA) go on unchanged. rooPlayer has its own upsampling settings. Spotify Connect has its own switch on the Sources tab.',upMode:'Upsample to',upOff:'Off (unchanged)',upPcm:'PCM sample rate',upPcmHint:'The next lower one if the DAC does not take it',upDsd:'DSD rate',upMod:'Modulator',upModHint:'Ultra is better at DSD64. From DSD128 on, standard 7th order measures better here, with less load',
-sdm5:'5th order standard',sdm7:'7th order standard',ec5:'5th order Ultra',ec7:'7th order Ultra',upFilter:'Filter',filters:{'precise-linear':'Precise, linear phase','precise-min':'Precise, minimum phase','smooth-linear':'Smooth, linear phase','smooth-min':'Smooth, minimum phase','gauss-long':'Gauss, long','wide':'Precise, wide band','apodizing':'Apodizing, steep','sinc-m':'Million-tap sinc'},sincNote:'Sound starts about 1 second after play',
+sdm5:'5th order standard',sdm7:'7th order standard',ec5:'5th order Ultra',ec7:'7th order Ultra',upFilter:'Filter',filters:{'precise-linear':'Precise, linear phase','precise-min':'Precise, minimum phase','smooth-linear':'Smooth, linear phase','smooth-min':'Smooth, minimum phase','gauss-long':'Gauss, long','hqp-psg-long-mp':'Gauss, minimum phase','wide':'Precise, wide band','apodizing':'Apodizing, steep','sinc-m':'Million-tap sinc'},sincNote:'Sound starts about 1 second after play',
 upFamily:'DSD of 48 / 96 kHz sources',upFamilyHint:'Use multiples of 44.1 kHz if there is no sound or noise with 48 or 96 kHz sources',familyOwn:'Multiples of 48 kHz',familyCd:'Multiples of 44.1 kHz',upRoom:'Headroom',upRoomHint:'Lowers the volume first, so that peaks stay below the limit. At −3 dB, DSD does not compress peaks',
 speed:'Test the speed of this Raspberry Pi',speedNone:'Not tested yet. The test takes about half a minute. Stop playback first.',speedRun:'Testing, please do not play anything…',speedBusy:'Stop playback before the speed test',speedDone:n=>`The numbers are the speed of the calculation. 1 just keeps up with playback. ${n} is needed.`,speedClock:n=>`Processor clock during the test: ${n} MHz.`,boost:'Processor at 1.8 GHz',boostHint:'About a fifth faster, but hotter. Add a heatsink or a fan first. A change restarts the device and tests the speed again',boostNot:'On, but this board does not reach 1.8 GHz',boostOn:'Turn on 1.8 GHz? The Raspberry Pi gets hotter. It restarts now and playback stops.',boostOff:'Go back to 1.5 GHz? The Raspberry Pi restarts now and playback stops.',cpu_:'Processor clock',weak:' (weak supply)',tooSlow:x=>`This Raspberry Pi is too slow for this combination and will use ${x}`,tooSlowAll:'This Raspberry Pi is too slow for this modulator. Audio goes on unchanged',filterSlow:'This Raspberry Pi is too slow and will use “Precise, linear phase”',notFast:'too slow',
 upTo:x=>`Upsampled here to ${x}`,upLoad:'Upsampling load',upLimited:'Samples above the limit',upSlow:'The Raspberry Pi cannot keep up. Use a lower DSD rate or a simpler modulator',upUntouched:'unchanged',upPlayer:'The source is rooPlayer: plain output, no upsampling',throttled:' (slowed down)',
 screen:'HDMI screen',screenNone:'No screen was found at the start. Connect one to HDMI, then restart this device.',screenOn:'Show cover and song',screenOff:'Dark when nothing plays, after',screenOffHint:'0 to stay on',minutes:'min',screenLang:'Language on the screen',
-transport:'Roo Bridge transport',pacing:'Sending',pAuto:'Even (one full packet at a time)',pFixed:'Fixed interval',pRandom:'Random interval',interval:'Packet interval',intervalHint:'More data than one packet holds is sent as several in a row',intervalMin:'Shortest random interval',limit:'Shortest interval',limitHint:'Longer if the computer is overloaded',mtu:'Largest packet',mtuHint:n=>`The network of this device allows ${n}`,buffer:'Buffer length',bufferHint:'Longer if the sound breaks off. Wi-Fi needs more',bufferAuto:'Lengthen the buffer automatically',bufferAutoHint:'Makes it longer when audio from rooPlayer comes so late that the buffer nearly runs dry, and keeps it that way. Choosing a length again goes back to that length',bufferMax:'Longest automatic buffer',bufferGrown:(now,set)=>`Now ${now} ms, lengthened because the connection was unstable. The setting is ${set} ms`,bufferWifi:n=>`Now ${n} ms, because this device uses Wi-Fi`,bufferReset:'Back to the setting',info:'Report interval',delay:'Wait before the start',timing:'Timing on the computer',tPrecise:'Precise (uses one core)',tLight:'Power saving',cpu:'Core on the computer (-1 = automatic)',
+transport:'Roo Bridge transport',pacing:'Sending',pAuto:'Even (one full packet at a time)',pFixed:'Fixed interval (Cycle Time)',pRandom:'Random interval',singlePkt:'Single micro-packet mode (Diretta style)',singlePktHint:'Sends exactly 1 micro-packet per cycle and switches wired Ethernet to 1-packet-per-IRQ wake to flatten low-frequency power noise (wired only)',singlePktWifi:'Wi-Fi is active — micro-packet mode is automatically paused to prevent dropouts',cycleMeta:(us,khz,dsdB)=>`Cycle ${us} µs → base rate ${khz} · ~${dsdB} B/pkt at DSD512 (shorter cycle pushes noise higher; step left if jitter appears)`,txOk:'Transport pacing optimal',txOkDesc:(avg,jit)=>`Avg ${avg}, 1–99% jitter ${jit}, zero loss & zero underruns`,txWarn:'Slight timing jitter',txWarnDesc:(jit,resent)=>`Jitter ${jit}, resent ${resent} — try one step longer cycle or enable Precise timing`,txBad:'Overloaded or interrupted',txBadDesc:u=>`${u} underrun(s) — lengthen cycle (e.g. 200 µs) or switch to Even`,calTitle:'Auto-Calibrate Best Cycle Time',calHint:'While playing from rooPlayer over wired LAN, scans 500 → 50 µs and locks in the tightest zero-loss sweet spot',calStart:'Auto Calibrate',calStop:'Stop',calNeedPlay:'Start Roo Bridge playback from rooPlayer first (wired LAN)',calWifi:'Auto-calibration is disabled on Wi-Fi',calStep:(u,i,n)=>`Testing ${u} µs (${i}/${n})… keep playing`,calDone:(u,f,j)=>`Locked best cycle: ${u} µs (${f}), 1–99% jitter ${j}`,calFallback:'Jitter or loss detected on all micro-packet cycles; reverted to Even (Standard)',calCols:['Cycle','Base','Avg','1–99% Jitter','Resent/Under','Result'],calPass:'OK',calBest:'Best ★',calFail:'Too jittery',interval:'Packet interval (Cycle Time)',intervalHint:'Sets the switching cycle when Single micro-packet mode is enabled',intervalMin:'Shortest random interval',limit:'Shortest interval',limitHint:'Longer if the computer is overloaded',mtu:'Largest packet',mtuHint:n=>`The network of this device allows ${n}`,buffer:'Buffer length',bufferHint:'Longer if the sound breaks off. Wi-Fi needs more',bufferAuto:'Lengthen the buffer automatically',bufferAutoHint:'Makes it longer when audio from rooPlayer comes so late that the buffer nearly runs dry, and keeps it that way. Choosing a length again goes back to that length',bufferMax:'Longest automatic buffer',bufferGrown:(now,set)=>`Now ${now} ms, lengthened because the connection was unstable. The setting is ${set} ms`,bufferWifi:n=>`Now ${n} ms, because this device uses Wi-Fi`,bufferReset:'Back to the setting',info:'Report interval',delay:'Wait before the start',timing:'Timing on the computer',tPrecise:'Precise (uses one core)',tLight:'Power saving',cpu:'Core on the computer (-1 = automatic)',
 jumbo:'Jumbo frames',jumboHint:'Sends larger packets, up to 9000. The network card of the computer and the switch must support them and have them switched on. Otherwise 1500 is used',jumboAsk:'This needs a restart. Restart now?',wifiHint:'Only used while no cable is plugged in. The cable takes over as soon as it is connected',wifiAsk:on=>on?'Wi-Fi needs a restart. Restart now?':'Switch Wi-Fi off and restart? Without a cable, this device cannot be reached.',
 country:'Country or region',countryHint:'Decides which channels are allowed',ssid:'Network',otherName:'Network name',otherItem:'Enter another name…',chooseItem:'Choose',password:'Password',join:'Connect',scan:'Search again',forget:'Forget this network',forgetAsk:'Forget this network?',noSupport:' (encryption not supported)',keySaved:'Saved. Enter one to change it',badPassword:'The password needs 8 to 63 letters, digits or symbols',badName:'Choose a network',
 wifiDsd:'With Wi-Fi, the buffer is at least 2000 ms. DSD512 needs about 50 Mbit/s, and if the computer uses Wi-Fi too, the data goes over the air twice. If the sound breaks off, use a cable, 5 GHz or a lower DSD rate.',
@@ -489,21 +623,32 @@ updates:'Software update',updMode:'When there is a new version',updModeHint:'Ask
 updAsk:v=>`Install ${v}? The device restarts afterwards. This takes a minute or two, without playback. The settings stay.`,updNow:v=>`This is ${v}`,updLatest:', the newest version',updNew:v=>`${v} is available`,updFailed:v=>`${v} did not work on this device. The version before is back.`,
 updPhases:{checking:'Checking…',downloading:'Downloading…',installing:'Checking it and saving it to the card. Do not unplug the device…',waiting:'Installed. The device restarts when playback stops'},
 updErr:{network:'GitHub cannot be reached. Check that this device reaches the internet',clock:'The right time is not known yet. Check that this device reaches the internet',no_release:'There is no version on GitHub yet',signature:'The download is not signed by the maker of rooNAA or is not complete. It was not installed',interrupted:'Playback began, so the download was stopped. Install it when playback has stopped',playing:'Stop playback before the installation',nothing:'There is no new version',does_not_run:'The new version cannot run on this device. It was not installed',room:'Not enough space on the card. It was not installed',busy:'Another version is being installed',card:'The card cannot be written. It was not installed',no_key:'This version has no key for updates. Update from a file'},original:'Original version',log:'Show log',
-presets:{even:'Even',low:'Low latency',safe:'Relaxed',burst:'For comparison (in bursts)'},
+presets:{even:'Even (Standard)',micro:'Micro-Packet',ultra:'Ultra 20 kHz',low:'Low latency',safe:'Relaxed (Wi-Fi)',burst:'Burst (Compare)'},presetSub:{even:'Wired · 500 ms buffer',micro:'100 µs (10 kHz) · 1-pkt IRQ',ultra:'50 µs (20 kHz) · direct LAN',low:'200 ms buffer · fast',safe:'2000 ms buffer · Wi-Fi',burst:'20 ms bursts · A/B test'},
 idle:'Ready',noDac:'No DAC found',noDacHint:'Check that the DAC is on and connected to the Raspberry Pi by USB',buffering:'Buffering',playing:'Playing',paused:'Paused',ended:'Finished',offline:'This device cannot be reached',
 sender:'Source',buffered:'Buffer',avg:'Average interval',range:'Interval range (1–99%)',max:'Longest interval',lost:'Lost / resent',under:'Interruptions',temp:'Temperature',link:'Network',clock:'Packets per second',
 pcm:'PCM',native:'Native DSD',dop:'DoP',none:'Not supported',bits:n=>`up to ${n} bit`,exact:'bit-perfect',inexact:'bit depth limited by the DAC',fw:'firmware',volume:n=>`volume ${n} dB`,
 licenses:'Open source licenses',volumeOf:n=>`volume ${n}`,muted:'muted',asPcm:'DSD as PCM',position:'Position',
 dlnaErr:{busy:'rooPlayer is playing, so DLNA playback was not accepted',source:'The file cannot be read from its source',format:'This file format is not supported',channels:'Only mono and stereo are supported',rate:'The DAC does not support this sample rate',no_device:'No DAC found',device_lost:'The DAC was disconnected',device_error:'The DAC cannot be opened'},
 saved:'Saved',failed:'Not saved: ',confirm:{fixed:'Always 100? DLNA then plays at full output. Turn down the DAC or amplifier first.',restart:'Restart? Playback will stop.',poweroff:'Power off? It starts again when it is plugged in again.',defaults:'Go back to the default settings? The network settings stay.',original:'Go back to the version of the card image?'},restarting:'Restarting…',off:'Powering off. Unplug it when the lights stop.',err:{address:'The IP address is not valid',gateway:'The router address is not valid',prefix:'The prefix length is not valid'}}};
-const PRESETS={even:{pacing:'auto',limit_us:200,buffer_ms:500,info_us:20000,timing:'precise'},low:{pacing:'auto',limit_us:200,buffer_ms:200,info_us:5000,timing:'precise'},safe:{pacing:'auto',limit_us:1000,buffer_ms:2000,info_us:50000,timing:'light'},burst:{pacing:'fixed',interval_us:20000,limit_us:200,buffer_ms:500,info_us:20000,timing:'light'}};
+const PRESETS={
+  even:{pacing:'auto',single_packet:false,limit_us:200,buffer_ms:500,info_us:20000,timing:'precise'},
+  micro:{pacing:'fixed',single_packet:true,interval_us:100,limit_us:50,buffer_ms:500,info_us:20000,timing:'precise'},
+  ultra:{pacing:'fixed',single_packet:true,interval_us:50,limit_us:50,buffer_ms:500,info_us:20000,timing:'precise'},
+  low:{pacing:'auto',single_packet:false,limit_us:200,buffer_ms:200,info_us:5000,timing:'precise'},
+  safe:{pacing:'auto',single_packet:false,limit_us:1000,buffer_ms:2000,info_us:50000,timing:'light'},
+  burst:{pacing:'fixed',single_packet:false,interval_us:20000,limit_us:200,buffer_ms:500,info_us:20000,timing:'light'}
+};
+const CYCLES=[500,250,200,100,50];
+const CAL_STEPS=[500,250,200,150,100,80,50];
+let calRunning=false,calAbort=false;
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 let lang='zh',S=null,last=null,dirty=new Set();
 try{lang=localStorage.getItem('lang')||((navigator.language||'').startsWith('zh')?'zh':'en')}catch(e){}
 const t=k=>T[lang][k];
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
 function words(){document.documentElement.lang=lang==='zh'?'zh-Hant-TW':'en';$$('[data-t]').forEach(e=>e.textContent=t(e.dataset.t));$$('[data-label]').forEach(e=>e.setAttribute('aria-label',t(e.dataset.label)));$('#lang').textContent=t('lang');
-  $('#presets').replaceChildren(...Object.keys(PRESETS).map(k=>{const b=el('button');b.append(el('b',t('presets')[k]),el('small',t('presetBuffer')(PRESETS[k].buffer_ms)));b.dataset.p=k;b.onclick=()=>save({transport:PRESETS[k]});return b}));
+  $('#presets').replaceChildren(...Object.keys(PRESETS).map(k=>{const b=el('button');b.append(el('b',t('presets')[k]),el('small',t('presetSub')[k]||t('presetBuffer')(PRESETS[k].buffer_ms)));b.dataset.p=k;b.onclick=()=>save({transport:PRESETS[k]});return b}));
+  $('#cycleBar').replaceChildren(...CYCLES.map(u=>{const f=1000/u;const lbl=f>=1?`${u} µs (${f%1?f.toFixed(1):f} kHz)`:`${u} µs (${Math.round(1e6/u)} Hz)`;const b=el('button',lbl);b.type='button';b.dataset.us=u;b.onclick=()=>save({transport:{pacing:'fixed',single_packet:true,interval_us:u,limit_us:Math.min(S?.transport?.limit_us||200,u),timing:'precise'}});return b}));
   const names=new Intl.DisplayNames([lang==='zh'?'zh-Hant-TW':'en'],{type:'region'});$('#country').replaceChildren(...COUNTRIES.map(c=>{const o=el('option',names.of(c));o.value=c;return o}));
   $('#filter').replaceChildren(...Object.entries(t('filters')).map(([v,n])=>{const o=el('option',n);o.value=v;return o}))}
 let msgTimer;function say(x,keep,time){const m=$('#msg');m.textContent=x;m.classList.add('show');clearTimeout(msgTimer);if(!keep)msgTimer=setTimeout(()=>m.classList.remove('show'),time||2600)}
@@ -524,6 +669,10 @@ const value=e=>e.type==='checkbox'?e.checked:'number' in e.dataset?Number(e.valu
 function fields(){if(!S)return;$$('[data-s]').forEach(e=>{if(dirty.has(e)||e===document.activeElement)return;const v=get(e.dataset.s);if(e.type==='checkbox')e.checked=!!v;else e.value=v||v===0?v:''});
   $$('[data-show]').forEach(e=>e.hidden=!e.dataset.show.split(' ').includes(S.transport.pacing));
   $$('#presets button').forEach(b=>b.setAttribute('aria-pressed',Object.entries(PRESETS[b.dataset.p]).every(([k,v])=>S.transport[k]===v)));$('#presetNote').hidden=!!$('#presets [aria-pressed=true]');
+  const curUs=S.transport.interval_us||1000;
+  $$('#cycleBar button').forEach(b=>b.classList.toggle('active',!!S.transport.single_packet&&Number(b.dataset.us)===curUs));
+  const fKhz=1000/curUs,fStr=fKhz>=1?(fKhz>=10?fKhz.toFixed(1):fKhz.toFixed(2))+' kHz':Math.round(1e6/curUs)+' Hz';
+  $('#cycleMeta').textContent=t('cycleMeta')(curUs,fStr,Math.round(705600*8*curUs/1e6));
   $$('[data-dlna]').forEach(e=>e.hidden=!S.dlna.enabled);if(S.dlna.volume==='fixed')$('#startVolume').hidden=true;
   $('#sp').hidden=!S.spotify.enabled;$('#spStart').hidden=S.spotify.volume==='fixed';
   $$('[data-screen]').forEach(e=>e.hidden=!S.screen.enabled);
@@ -688,10 +837,193 @@ function show(d){last=d;$('#title').textContent=d.settings.name;$('#sub').textCo
   if(sel.dataset.key!==key){sel.dataset.key=key;sel.replaceChildren(...opts.map(([v,n])=>{const o=el('option',n);o.value=v;return o}))}
   $('#mtuHint').textContent=t('mtuHint')(d.max_mtu);$('[data-s="transport.mtu"]').max=d.max_mtu;
   $('#noScreen').hidden=!!d.screen;$('#screenSize').textContent=d.screen?d.screen.join(' × '):'';
-  S=d.settings;fields();showBuffer(d);showSpeeds(d);showSpotify(d);showNetwork(d);showUpdate(d);showMusic(d)}
-// --- Folder Music Playback (USB / NAS SMB / Browser Folder Streaming) ---
-let mSrc='usb',mCur=null,mBrowseData=null,brFiles=[],brFolder='',brSession=0,brSendingKey='';
-$$('#mSrcTabs button').forEach(b=>b.onclick=()=>{mSrc=b.dataset.msrc;$$('#mSrcTabs button').forEach(x=>x.setAttribute('aria-selected',x===b));['usb','smb','browser'].forEach(k=>$('#mPane-'+k).hidden=k!==mSrc);if(mSrc==='browser')$('#mBrowserSec').hidden=true;else if(mCur&&mCur.source===mSrc)$('#mBrowserSec').hidden=false});
+  S=d.settings;fields();showBuffer(d);showTxHealth(d);showSpeeds(d);showSpotify(d);showNetwork(d);showUpdate(d);showMusic(d)}
+function showTxHealth(d){
+  const box=$('#txHealth'),s=d.stream,i=d.intervals;
+  $('#singlePktHint').textContent=d.wifi_active?t('singlePktWifi'):t('singlePktHint');
+  if(!s||s.origin!=='bridge'||!i){box.hidden=true;return}
+  box.hidden=false;
+  const under=(s.underruns||0)+(d.xruns||0),jit=Math.max(0,(i.p99_us||0)-(i.p1_us||0));
+  const cls=under>0?'bad':(jit>60||(s.resent||0)>0)?'warn':'';
+  box.className='tx-health'+(cls?' '+cls:'');
+  $('#txHealthTitle').textContent=cls==='bad'?t('txBad'):cls==='warn'?t('txWarn'):t('txOk');
+  $('#txHealthDesc').textContent=cls==='bad'?t('txBadDesc')(under):cls==='warn'?t('txWarnDesc')(us(jit),s.resent||0):t('txOkDesc')(us(i.average_us),us(jit));
+}
+function fmtFreq(u){const k=1000/u;return k>=1?(k%1?k.toFixed(1):k)+' kHz':Math.round(1e6/u)+' Hz'}
+function renderCalTable(rows,bestUs){
+  const tbl=$('#calTbl');tbl.hidden=!rows.length;if(!rows.length)return;
+  const head=el('tr');t('calCols').forEach(c=>head.append(el('th',c)));
+  tbl.replaceChildren(head,...rows.map(r=>{
+    const tr=el('tr',null,r.us===bestUs?'best':r.ok?'':'fail');
+    const verdict=r.us===bestUs?t('calBest'):r.ok?t('calPass'):t('calFail');
+    [r.us+' µs',fmtFreq(r.us),r.avg!=null?us(r.avg):'–',r.jit!=null?us(r.jit):'–',`${r.resent} / ${r.under}`,verdict].forEach(v=>tr.append(el('td',v)));
+    return tr;
+  }));
+}
+$('#calBtn').onclick=async()=>{
+  if(calRunning){calAbort=true;return}
+  if(last?.wifi_active){say(t('calWifi'));return}
+  if(!last?.stream||last.stream.origin!=='bridge'||last.stream.state!=='playing'){say(t('calNeedPlay'));return}
+  calRunning=true;calAbort=false;
+  const orig=JSON.parse(JSON.stringify(S.transport));
+  const btn=$('#calBtn'),bar=$('#calBar'),note=$('#calNote');
+  btn.textContent=t('calStop');bar.hidden=false;bar.firstElementChild.style.width='0%';
+  const rows=[];renderCalTable(rows,null);
+  let best=null;
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  try{
+    for(let idx=0;idx<CAL_STEPS.length;idx++){
+      if(calAbort)break;
+      const u=CAL_STEPS[idx];
+      note.textContent=t('calStep')(u,idx+1,CAL_STEPS.length);
+      bar.firstElementChild.style.width=(idx/CAL_STEPS.length*100)+'%';
+      await save({transport:{pacing:'fixed',single_packet:true,interval_us:u,limit_us:50,timing:'precise'}},true);
+      const st0=await(await fetch('/api/status')).json();
+      const baseResent=st0.stream?.resent||0,baseLost=st0.stream?.lost||0,baseUnder=(st0.stream?.underruns||0)+(st0.xruns||0);
+      let st=st0;
+      for(let w=0;w<7;w++){
+        if(calAbort)break;
+        await sleep(500);
+        st=await(await fetch('/api/status')).json();
+        if(!st.stream||st.stream.origin!=='bridge'||st.stream.state!=='playing'){calAbort=true;break}
+      }
+      if(calAbort)break;
+      const iv=st.intervals;
+      const dResent=Math.max(0,(st.stream?.resent||0)-baseResent);
+      const dLost=Math.max(0,(st.stream?.lost||0)-baseLost);
+      const dUnder=Math.max(0,((st.stream?.underruns||0)+(st.xruns||0))-baseUnder);
+      const avg=iv?iv.average_us:null,jit=iv?Math.max(0,iv.p99_us-iv.p1_us):null;
+      const ok=!!iv&&dUnder===0&&dLost===0&&dResent===0&&avg<=u*1.25+15&&jit<=Math.max(45,u*0.55);
+      rows.push({us:u,avg,jit,resent:dResent,under:dUnder,ok});
+      if(ok)best=rows[rows.length-1];
+      renderCalTable(rows,best?best.us:null);
+    }
+    bar.firstElementChild.style.width='100%';
+    if(calAbort){
+      await save({transport:orig},true);
+      note.textContent=t('calHint');
+    }else if(best){
+      await save({transport:{pacing:'fixed',single_packet:true,interval_us:best.us,limit_us:50,timing:'precise'}},true);
+      note.textContent=t('calDone')(best.us,fmtFreq(best.us),us(best.jit));
+      say(t('calDone')(best.us,fmtFreq(best.us),us(best.jit)),false,5000);
+    }else{
+      await save({transport:PRESETS.even},true);
+      note.textContent=t('calFallback');
+      say(t('calFallback'),false,5000);
+    }
+  }catch(e){
+    say(t('offline'));
+    note.textContent=t('calHint');
+  }finally{
+    calRunning=false;btn.textContent=t('calStart');bar.hidden=true;
+  }
+};
+// --- Folder Music Playback & Standalone Album Library ---
+let mSrc='albums',mCur=null,mBrowseData=null;
+let albSize='md',albQuery='',albLastCount=-1,albWasScanning=false,albOpenId=null,albSearchTimer=null,albAll=[],albPage=1;
+const ALB_PER_PAGE=36;
+try{const s=localStorage.getItem('albSize');if(['sm','md','lg'].includes(s))albSize=s}catch(e){}
+function applyAlbSize(){
+  $('#albGrid').className='alb-grid sz-'+albSize;
+  $$('#albSizeBtns button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.sz===albSize));
+}
+$$('#albSizeBtns button').forEach(b=>b.onclick=()=>{albSize=b.dataset.sz;try{localStorage.setItem('albSize',albSize)}catch(e){}applyAlbSize()});
+applyAlbSize();
+$$('#mSrcTabs button').forEach(b=>b.onclick=()=>{mSrc=b.dataset.msrc;$$('#mSrcTabs button').forEach(x=>x.setAttribute('aria-selected',x===b));['albums','folders'].forEach(k=>$('#mPane-'+k).hidden=k!==mSrc);if(mSrc==='albums'){$('#mBrowserSec').hidden=true;loadAlbums()}else if(mCur){$('#mBrowserSec').hidden=false}});
+const DISC_SVG='<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22"/><circle cx="24" cy="24" r="14"/><circle cx="24" cy="24" r="5"/></svg>';
+function renderAlbumPage(scrollTop){
+  const list=albAll;
+  const scanning=!!last?.local?.library?.scanning;
+  const hasFolders=!!(last?.local?.library?.folders?.length);
+  $('#albEmpty').hidden=!!list.length||scanning;
+  $('#albEmpty').textContent=albQuery?t('albNoMatch'):hasFolders?t('mEmptyDir'):t('albEmpty');
+  const totalPages=Math.max(1,Math.ceil(list.length/ALB_PER_PAGE));
+  if(albPage>totalPages)albPage=totalPages;
+  if(albPage<1)albPage=1;
+  const start=(albPage-1)*ALB_PER_PAGE;
+  const slice=list.slice(start,start+ALB_PER_PAGE);
+  $('#albGrid').replaceChildren(...slice.map(a=>{
+    const card=el('div',null,'alb-card');
+    const art=el('div',null,'alb-art');art.innerHTML=DISC_SVG;
+    const img=el('img');img.loading='lazy';img.alt=a.title;img.src='/api/local/album-cover/'+encodeURIComponent(a.id);
+    img.onerror=()=>img.hidden=true;
+    art.prepend(img);
+    const sub=a.artist||t('albTracks')(a.track_count);
+    card.append(art,el('div',a.title,'alb-title'),el('div',sub,'alb-artist'));
+    card.onclick=()=>openAlbumDetail(a.id);
+    return card;
+  }));
+  const pager=$('#albPager');
+  pager.hidden=totalPages<=1;
+  if(totalPages>1){
+    const goPage=p=>{albPage=p;renderAlbumPage(true)};
+    const nodes=[];
+    const prev=el('button',t('albPrev'));prev.type='button';prev.disabled=albPage<=1;prev.onclick=()=>goPage(albPage-1);nodes.push(prev);
+    const pages=new Set([1,totalPages]);
+    for(let i=albPage-2;i<=albPage+2;i++)if(i>=1&&i<=totalPages)pages.add(i);
+    const sorted=[...pages].sort((a,b)=>a-b);
+    let lastP=0;
+    for(const p of sorted){
+      if(lastP&&p-lastP>1)nodes.push(el('span','…'));
+      const b=el('button',String(p),p===albPage?'active':'');b.type='button';b.onclick=()=>goPage(p);nodes.push(b);
+      lastP=p;
+    }
+    const next=el('button',t('albNext'));next.type='button';next.disabled=albPage>=totalPages;next.onclick=()=>goPage(albPage+1);nodes.push(next);
+    nodes.push(el('span',t('albPageInfo')(albPage,totalPages)));
+    pager.replaceChildren(...nodes);
+  }
+  if(scrollTop)$('#mPane-albums').scrollIntoView({behavior:'smooth',block:'start'});
+}
+async function loadAlbums(){
+  try{
+    const r=await(await fetch('/api/local/albums?q='+encodeURIComponent(albQuery))).json();
+    if(!r.ok)return;
+    albAll=r.albums||[];
+    renderAlbumPage(false);
+  }catch(e){}
+}
+async function openAlbumDetail(id){
+  albOpenId=id;
+  try{
+    const r=await(await fetch('/api/local/album?id='+encodeURIComponent(id))).json();
+    if(!r.ok)return;
+    const a=r.album;
+    $('#albWallWrap').hidden=true;$('#albDetail').hidden=false;
+    $('#albDetailCrumb').textContent=a.title;
+    $('#albDetailTitle').textContent=a.title;
+    $('#albDetailMeta').textContent=[a.artist,t('albTracks')(a.tracks.length),a.format].filter(Boolean).join(' · ');
+    const img=$('#albDetailArt img');img.hidden=false;img.src='/api/local/album-cover/'+encodeURIComponent(a.id);img.onerror=()=>img.hidden=true;
+    $('#albPlayBtn').onclick=()=>playAlbumAt(a.id,0);
+    $('#albTrackList').replaceChildren(...a.tracks.map((tr,idx)=>{
+      const li=el('li',null,'m-item click');
+      const meta=el('div',null,'m-meta');meta.append(el('b',tr.title||tr.name));
+      if(tr.artist&&tr.artist!==a.artist)meta.append(el('small',tr.artist));
+      li.append(el('span',fmtNum(tr.disc,tr.track),'m-num'),meta,el('span',tr.format||'','m-fmt'),el('span',tr.duration_s?time(tr.duration_s):'','m-dur'));
+      li.onclick=()=>playAlbumAt(a.id,idx);
+      return li;
+    }));
+  }catch(e){}
+}
+async function playAlbumAt(id,index){
+  try{const r=await post('local/album/play',JSON.stringify({id,index}));if(!r.ok)say(t('localErr')[r.error]||r.error);else setTimeout(tick,150)}catch(e){say(t('offline'))}
+}
+$('#albBackBtn').onclick=()=>{albOpenId=null;$('#albDetail').hidden=true;$('#albWallWrap').hidden=false};
+$('#albSearch').oninput=e=>{
+  albQuery=e.target.value;$('#albSearchClear').hidden=!albQuery;albPage=1;
+  if(albOpenId){albOpenId=null;$('#albDetail').hidden=true;$('#albWallWrap').hidden=false}
+  clearTimeout(albSearchTimer);albSearchTimer=setTimeout(loadAlbums,180);
+};
+$('#albSearchClear').onclick=()=>{$('#albSearch').value='';albQuery='';albPage=1;$('#albSearchClear').hidden=true;loadAlbums()};
+$('#albScanBtn').onclick=async()=>{try{const r=await post('local/scan');if(r.ok)tick()}catch(e){say(t('offline'))}};
+$('#mImportFolderBtn').onclick=async()=>{
+  if(!mBrowseData)return;
+  const label=mBrowseData.path?`${mBrowseData.label}/${mBrowseData.path}`:mBrowseData.label;
+  try{
+    const r=await post('local/folders/add',JSON.stringify({source:mBrowseData.source,id:mBrowseData.id,path:mBrowseData.path,label}));
+    if(!r.ok)return say(t('failed')+r.error);
+    say(t('mImported'));tick();
+  }catch(e){say(t('offline'))}
+};
 const fmtNum=(d,tr)=>tr!=null?(d&&d>1?`D${d}-${String(tr).padStart(2,'0')}`:String(tr).padStart(2,'0')):'–';
 async function openBrowse(source,id,path=''){
   mCur={source,id,path};$('#mBrowserSec').hidden=false;$('#mBrowseErr').hidden=true;
@@ -729,7 +1061,54 @@ async function playFolderAt(source,id,path,index){
 }
 $('#mPlayFolderBtn').onclick=()=>{if(mBrowseData)playFolderAt(mBrowseData.source,mBrowseData.id,mBrowseData.path,0)};
 const stopLocal=async()=>{try{await post('local/stop');setTimeout(tick,150)}catch(e){say(t('offline'))}};
-$('#mStopBtn').onclick=$('#mQueueStopBtn').onclick=$('#brStopBtn').onclick=stopLocal;
+$('#mStopBtn').onclick=$('#mQueueStopBtn').onclick=stopLocal;
+$('#smbScanBtn').onclick=async()=>{
+  $('#smbScanBtn').disabled=true;say(t('mSmbScanning'),true);
+  try{
+    const r=await post('local/smb/scan');
+    const hosts=r.hosts||[];
+    $('#smbFoundHosts').hidden=!hosts.length;
+    if(!hosts.length){say(t('mSmbNoHosts'))}else{
+      $('#msg').classList.remove('show');
+      $('#smbFoundHosts').replaceChildren(...hosts.map(ip=>{
+        const b=el('button','🖥 '+ip);b.type='button';
+        if($('#smbHost').value.trim()===ip)b.classList.add('active');
+        b.onclick=()=>{
+          $('#smbHost').value=ip;$('#smbFoundShares').hidden=true;
+          $$('#smbFoundHosts button').forEach(x=>x.classList.toggle('active',x===b));
+        };
+        return b;
+      }));
+    }
+  }catch(e){say(t('offline'))}
+  $('#smbScanBtn').disabled=false;
+};
+$('#smbListSharesBtn').onclick=async()=>{
+  const host=$('#smbHost').value.trim();if(!host)return say(t('mSmbNeedHost'));
+  $('#smbListSharesBtn').disabled=true;say(t('mSmbListing'),true);
+  try{
+    const r=await post('local/smb/shares',JSON.stringify({host,username:$('#smbUser').value.trim(),password:$('#smbPass').value}));
+    if(!r.ok){say(t('failed')+r.error,false,5000)}
+    else{
+      const shares=r.shares||[];
+      $('#smbFoundShares').hidden=!shares.length;
+      if(!shares.length){say(t('mSmbNoShares'),false,4000)}else{
+        $('#msg').classList.remove('show');
+        $('#smbFoundShares').replaceChildren(...shares.map(s=>{
+          const clean=s.name.replace(/\0+$/,'').trim();
+          const b=el('button','📁 '+clean);b.type='button';b.title=s.remark||'';
+          if($('#smbShare').value.trim()===clean)b.classList.add('active');
+          b.onclick=()=>{
+            $('#smbShare').value=clean;if(!$('#smbName').value.trim())$('#smbName').value=clean;
+            $$('#smbFoundShares button').forEach(x=>x.classList.toggle('active',x===b));
+          };
+          return b;
+        }));
+      }
+    }
+  }catch(e){say(t('offline'))}
+  $('#smbListSharesBtn').disabled=false;
+};
 $('#smbSaveBtn').onclick=async()=>{
   const share={id:'',name:$('#smbName').value.trim(),host:$('#smbHost').value.trim(),share:$('#smbShare').value.trim(),version:$('#smbVer').value,username:$('#smbUser').value.trim(),password:$('#smbPass').value};
   if(!share.host||!share.share)return say(t('failed')+'host / share');
@@ -742,121 +1121,25 @@ $('#smbSaveBtn').onclick=async()=>{
     tick();
   }catch(e){say(t('offline'))}
 };
-// Lightweight browser tag reader (ID3v2 / FLAC Vorbis / M4A trkn+disk) for Disc / Track sorting
-const AUDIO_RE=/\.(flac|wav|aiff|aif|m4a|alac|mp3|aac|ogg|dsf|dff)$/i;
-const parseNum=s=>{const m=String(s||'').match(/(\d+)/);return m?parseInt(m[1],10)||null:null};
-const natCmp=(a,b)=>a.localeCompare(b,undefined,{numeric:true,sensitivity:'base'});
-async function readBrowserTags(file){
-  const out={name:file.name,title:file.name.replace(/\.[^.]+$/,''),artist:'',album:'',disc:null,track:null,file};
-  try{
-    const buf=new Uint8Array(await file.slice(0,65536).arrayBuffer());
-    const dv=new DataView(buf.buffer),dec=new TextDecoder('utf-8');
-    // FLAC Vorbis comment
-    if(buf.length>8&&buf[0]===0x66&&buf[1]===0x4c&&buf[2]===0x61&&buf[3]===0x43){
-      let p=4;
-      while(p+4<=buf.length){
-        const last=buf[p]&0x80,type=buf[p]&0x7f,len=(buf[p+1]<<16)|(buf[p+2]<<8)|buf[p+3];p+=4;
-        if(type===4&&p+4<=buf.length){
-          let q=p,vlen=dv.getUint32(q,true);q+=4+vlen;
-          if(q+4<=buf.length){
-            const cnt=dv.getUint32(q,true);q+=4;
-            for(let i=0;i<cnt&&q+4<=buf.length;i++){
-              const clen=dv.getUint32(q,true);q+=4;if(q+clen>buf.length)break;
-              const kv=dec.decode(buf.subarray(q,q+clen));q+=clen;
-              const eq=kv.indexOf('=');if(eq<0)continue;
-              const k=kv.slice(0,eq).toUpperCase(),v=kv.slice(eq+1).trim();
-              if(k==='TITLE'&&v)out.title=v;else if(k==='ARTIST'&&v)out.artist=v;else if(k==='ALBUM'&&v)out.album=v;
-              else if(k==='TRACKNUMBER')out.track=parseNum(v);else if(k==='DISCNUMBER')out.disc=parseNum(v);
-            }
-          }
-          break;
-        }
-        p+=len;if(last)break;
-      }
-    }
-    // ID3v2 (MP3, etc.)
-    else if(buf.length>10&&buf[0]===0x49&&buf[1]===0x44&&buf[2]===0x33){
-      const ver=buf[3],sz=((buf[6]&0x7f)<<21)|((buf[7]&0x7f)<<14)|((buf[8]&0x7f)<<7)|(buf[9]&0x7f);
-      let p=10,end=Math.min(buf.length,10+sz);
-      const readTxt=(s,e)=>{if(s>=e)return'';const enc=buf[s];const d=buf.subarray(s+1,e);
-        if(enc===1||enc===2)return new TextDecoder('utf-16').decode(d).replace(/\0/g,'').trim();
-        return dec.decode(d).replace(/\0/g,'').trim()};
-      while(p+10<=end&&ver>=3){
-        const fid=String.fromCharCode(buf[p],buf[p+1],buf[p+2],buf[p+3]);
-        const fsz=ver===4?((buf[p+4]&0x7f)<<21)|((buf[p+5]&0x7f)<<14)|((buf[p+6]&0x7f)<<7)|(buf[p+7]&0x7f):dv.getUint32(p+4,false);
-        p+=10;if(!fsz||p+fsz>end)break;
-        if(fid==='TIT2')out.title=readTxt(p,p+fsz)||out.title;
-        else if(fid==='TPE1')out.artist=readTxt(p,p+fsz)||out.artist;
-        else if(fid==='TALB')out.album=readTxt(p,p+fsz)||out.album;
-        else if(fid==='TRCK')out.track=parseNum(readTxt(p,p+fsz));
-        else if(fid==='TPOS')out.disc=parseNum(readTxt(p,p+fsz));
-        p+=fsz;
-      }
-    }
-  }catch(e){}
-  return out;
-}
-function sortBrowserTracks(arr){
-  arr.sort((a,b)=>{
-    if(a.track!=null&&b.track!=null)return((a.disc||1)-(b.disc||1))||(a.track-b.track)||natCmp(a.name,b.name);
-    if(a.track!=null)return -1;if(b.track!=null)return 1;
-    return((a.disc??1e9)-(b.disc??1e9))||natCmp(a.name,b.name);
-  });
-}
-$('#brPickBtn').onclick=()=>$('#brDirInput').click();
-$('#brDirInput').onchange=async e=>{
-  const picked=[...e.target.files].filter(f=>!f.name.startsWith('.')&&AUDIO_RE.test(f.name));
-  e.target.value='';
-  if(!picked.length){$('#brStatus').textContent=t('mBrEmpty');$('#brTrackList').replaceChildren();$('#brPlayAllBtn').hidden=true;return}
-  brFolder=(picked[0].webkitRelativePath||'').split('/')[0]||'Local Folder';
-  $('#brStatus').textContent=t('mBrReading')(picked.length);
-  brFiles=await Promise.all(picked.map(readBrowserTags));
-  sortBrowserTracks(brFiles);
-  $('#brStatus').textContent=t('mBrReady')(brFolder,brFiles.length);
-  $('#brPlayAllBtn').hidden=false;
-  renderBrowserList();
-};
-function renderBrowserList(){
-  const loc=last?.local;
-  $('#brTrackList').replaceChildren(...brFiles.map((tr,idx)=>{
-    const active=loc?.source==='browser'&&loc.playing&&loc.browser_session===brSession&&loc.index===idx;
-    const li=el('li',null,'m-item click'+(active?' now-play':''));
-    const meta=el('div',null,'m-meta');meta.append(el('b',tr.title));
-    const sub=[tr.artist,tr.album].filter(Boolean).join(' · ');if(sub)meta.append(el('small',sub));
-    li.append(el('span',fmtNum(tr.disc,tr.track),'m-num'),meta,el('span',tr.name.split('.').pop().toUpperCase(),'m-fmt'));
-    li.onclick=()=>startBrowserQueue(idx);
-    return li;
-  }));
-}
-async function startBrowserQueue(index){
-  if(!brFiles.length)return;
-  const tracks=brFiles.map(({name,title,artist,album,disc,track})=>({name,title,artist,album,disc,track}));
-  try{
-    const r=await post('local/browser/queue',JSON.stringify({folder:brFolder,tracks,index}));
-    if(!r.ok)return say(t('localErr')[r.error]||r.error);
-    brSession=r.session;brSendingKey='';
-    $('#brStopBtn').hidden=false;
-    uploadBrowserTrack(brSession,index);
-    setTimeout(tick,300);
-  }catch(e){say(t('offline'))}
-}
-$('#brPlayAllBtn').onclick=()=>startBrowserQueue(0);
-async function uploadBrowserTrack(session,index){
-  const key=`${session}:${index}`;if(brSendingKey===key)return;
-  const item=brFiles[index];if(!item)return;
-  brSendingKey=key;
-  $('#brStatus').textContent=t('mBrSending')(index+1,brFiles.length,item.title);
-  try{
-    const r=await fetch(`/api/local/browser/stream?session=${session}&index=${index}`,{method:'POST',headers:{'X-RooNA':'1'},body:item.file});
-    const j=await r.json();
-    if(j.ok)$('#brStatus').textContent=t('mBrReady')(brFolder,brFiles.length);
-  }catch(e){}
-  if(brSendingKey===key)brSendingKey='';
-}
 function showMusic(d){
   const loc=d.local;if(!loc)return;
-  // Auto-stream requested browser track (current or gapless next)
-  if(loc.browser_want&&loc.browser_want.session===brSession){uploadBrowserTrack(loc.browser_want.session,loc.browser_want.index)}
+  $('#albSearch').placeholder=t('albSearchPh');
+  const lib=loc.library;
+  if(lib){
+    $('#albScanBtn').disabled=!!lib.scanning;
+    $('#albSummary').textContent=lib.scanning?t('albScanning')(lib.scanned_files):t('albCount')(lib.album_count,lib.track_count)+(lib.error?' · '+lib.error:'');
+    const folders=lib.folders||[];
+    if(changed($('#albFolderList'),[folders,lang]))$('#albFolderList').replaceChildren(...folders.map(f=>{
+      const row=el('div',null,'row');
+      const info=el('span');info.append(el('b',f.label||f.path||f.id),el('small',`${t('mSrcLabel')[f.source]||f.source} · /${f.path}`));
+      const bDel=el('button',t('spRemove'));bDel.onclick=async()=>{await post('local/folders/remove',JSON.stringify({source:f.source,id:f.id,path:f.path}));tick()};
+      row.append(info,bDel);return row;
+    }));
+    if(albLastCount!==lib.album_count||(albWasScanning&&!lib.scanning)){
+      albLastCount=lib.album_count;loadAlbums();
+    }
+    albWasScanning=!!lib.scanning;
+  }
   // USB list
   const usb=loc.usb||[];$('#mUsbEmpty').hidden=!!usb.length;
   if(changed($('#mUsbList'),[usb,lang]))$('#mUsbList').replaceChildren(...usb.map(u=>{
@@ -878,7 +1161,7 @@ function showMusic(d){
   }));
   // Active Queue panel
   const hasQ=loc.playing&&loc.queue&&loc.queue.length>0;
-  $('#mStopBtn').hidden=!loc.playing;$('#brStopBtn').hidden=!(loc.playing&&loc.source==='browser');
+  $('#mStopBtn').hidden=!loc.playing;
   $('#mQueueSec').hidden=!hasQ;
   if(hasQ){
     $('#mQueueTitle').textContent=t('mQueueTitle')(loc.folder,loc.index+1,loc.total);
@@ -891,7 +1174,6 @@ function showMusic(d){
       return li;
     }));
   }
-  if(brFiles.length)renderBrowserList();
 }
 // Nothing is asked for while nobody looks, except to see the end of a restart
 let timer,asked=false;

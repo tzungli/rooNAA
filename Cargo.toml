@@ -2,7 +2,7 @@
 # only thing they share is the protocol in PROTOCOL.md.
 [package]
 name = "roona"
-version = "0.6.7"
+version = "0.6.8"
 edition = "2021"
 
 [workspace]
@@ -24,6 +24,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 webpki-roots = "1"
 # The signature of new versions. Also what rustls uses
 ring = "0.17"
+# Pure Rust SMB2/3 client for listing shared folders on Windows / NAS hosts
+smb = { version = "0.13", default-features = false, features = ["single_threaded", "sign", "encrypt"] }
 
 [build-dependencies]
 flate2 = "1"

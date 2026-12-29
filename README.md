@@ -10,15 +10,15 @@
 [![Platform](https://img.shields.io/badge/Platform-Raspberry%20Pi%204-c51a4a)](#需要的設備)
 [![License](https://img.shields.io/badge/License-MIT-green)](#授權)
 
-[需要的設備](#需要的設備) · [下載](#下載) · [第一次安裝](#第一次安裝) · [功能介紹](#功能介紹) · [資料夾音樂播放](#資料夾音樂播放) · [更新](#更新) · [Spotify Connect](#開啟-spotify-connect) · [開發](#開發)
+[需要的設備](#需要的設備) · [下載](#下載) · [第一次安裝](#第一次安裝) · [功能介紹](#功能介紹) · [音樂播放與專輯庫](#音樂播放與專輯庫) · [升頻](#升頻) · [傳輸與極淨微封包](#傳輸與極淨微封包) · [更新](#更新) · [Spotify Connect](#開啟-spotify-connect) · [開發](#開發)
 
 <img src="docs/images/web-playing.webp" width="900" alt="rooNAA 的設定網頁：左側是封面、歌曲、播放控制鍵與訊號路徑，右側是音源設定">
 
 </div>
 
-- **四種音源**：[rooPlayer](https://github.com/tzungli/roop2) 的 Roo Bridge、**資料夾音樂播放**（USB 隨身碟／外接硬碟、NAS SMB 網路共用、電腦／手機本機資料夾串流）、手機 App 或其他播放器的 DLNA，以及 Spotify Connect。
-- **PCM 與 DSD**：依 DAC 的能力，以原生 DSD 或 DoP 輸出。
-- **樹莓派升頻**（預設關閉）：把 44.1 到 96 kHz 的 PCM 升頻成 PCM 或 DSD（預設餘量 `−3 dB`，高電平峰值不壓縮）。
+- **四種音源＋獨立專輯庫**：[rooPlayer](https://github.com/tzungli/roop2) 的 Roo Bridge、**獨立專輯庫與音樂資料夾管理**（封面牆＋分頁＋搜尋、USB 外接碟、NAS SMB 自動探索掛載）、DLNA／UPnP，以及 Spotify Connect。
+- **Diretta 風格極淨微封包傳輸**：支援 `50–500 µs`（`2–20 kHz`）單微封包 Cycle Time 調諧、有線網卡硬體**一包一喚醒（1-packet-per-IRQ）**、**一鍵自動尋找最佳週期（Auto Calibration）**與 **`nohz_full` 核心完全隔離**。
+- **樹莓派 9 款旗艦升頻濾波器**（預設關閉）：內含全新 **高斯・最小相位（`-237.3 dB` 抑鏡、零前振鈴）** 與 4 款 DSD 調變器（最高 PCM 384 kHz / DSD512，預設餘量 `−3 dB` 高電平零壓縮）。
 - **用網頁設定**：手機或電腦都能操作，不必接鍵盤與螢幕。
 - **可以直接拔電**：系統在記憶體中執行，記憶卡平常是唯讀。
 
@@ -79,7 +79,7 @@ flowchart LR
 ```mermaid
 flowchart LR
   A["rooPlayer<br>Roo Bridge"] --> O["原樣輸出"]
-  M["資料夾音樂播放<br>USB／NAS SMB／本機資料夾"] --> U["升頻（選用）"]
+  M["音樂播放<br>專輯庫／USB／NAS SMB"] --> U["升頻（選用）"]
   B["DLNA／UPnP<br>手機 App 或其他播放器"] --> U
   C["Spotify Connect"] --> U
   O --> D["USB DAC"]
@@ -89,37 +89,41 @@ flowchart LR
 | 音源 | 說明 |
 | --- | --- |
 | Roo Bridge | 接收 rooPlayer 送來的 PCM 與 DSD，原樣輸出。升頻與音效在 rooPlayer 設定。需要 [rooPlayer 0.3.9](https://github.com/tzungli/roop2/releases/latest) 以上版本 |
-| 資料夾音樂播放 | 直接在網頁選取 **USB 隨身碟／外接硬碟**、**NAS（SMB）共用資料夾**或**電腦／手機本機資料夾**，依內嵌 `Disc / Track` 編號排序並無縫依序播放，支援 FLAC、WAV、AIFF、ALAC、MP3、AAC、OGG、DSF、DFF |
+| 音樂播放與專輯庫 | 建立專屬**專輯庫封面牆**（含分頁、小／中／大封面與搜尋），或於「音樂資料夾管理」直接瀏覽 **USB 隨身碟／外接硬碟**與 **NAS（SMB）共用資料夾**，依內嵌 `Disc / Track` 編號排序並無縫播放，支援 FLAC、WAV、AIFF、ALAC、MP3、AAC、OGG、DSF、DFF |
 | DLNA／UPnP | 支援 FLAC、WAV、AIFF、ALAC、MP3、AAC、Vorbis、DSF、DFF |
 | Spotify Connect（預設關閉） | 需要 Spotify Premium，並自行準備 Spotify 的 Soloist 程式與 API 金鑰，見[設定步驟](#開啟-spotify-connect) |
 
-### 資料夾音樂播放
+### 音樂播放與專輯庫
 
-打開網頁後直接進入「**音樂**」分頁，無須額外安裝 App，即可把樹莓派當作獨立音樂轉盤使用。支援三種檔案來源：
+打開網頁後直接進入「**音樂**」分頁，無須額外安裝 App，即可把樹莓派當作獨立音樂轉盤使用。上方提供 **「專輯庫」** 與 **「音樂資料夾管理」** 兩個簡潔分頁，並採全寬流體版面充分利用螢幕空間：
 
-| 來源 | 使用方式 | 特點 |
+<img src="docs/images/web-music-albums.webp" width="900" alt="音樂分頁 — 獨立專輯庫封面牆、即時搜尋與小／中／大封面尺寸切換">
+
+- **獨立專輯庫（封面牆＋分頁＋搜尋）**：
+  - 在「音樂資料夾管理」瀏覽 USB 或 NAS 資料夾並按下「**＋ 匯入專輯庫**」，即邊掃描邊即時呈現專輯牆（每掃滿 50 張專輯自動存檔一次至記憶卡，避免大型曲庫中途重開遺失進度）。
+  - 支援 **每頁 36 張分頁瀏覽**、**小／中／大**三種封面尺寸與即時關鍵字搜尋（專輯名稱、演出者、曲名）。
+  - 封面縮圖自動壓縮並僅快取於記憶體，有效避免記憶卡空間膨脹。
+
+| 來源（音樂資料夾管理） | 使用方式 | 特點 |
 | --- | --- | --- |
 | **USB 儲存裝置** | 將隨身碟或外接 SSD 插入樹莓派 USB 孔，自動以唯讀模式掛載 | 不需開電腦或手機；支援 exFAT、FAT32、NTFS、ext4 與「安全退出」 |
-| **NAS / SMB 共用** | 在網頁新增主機 IP、共用資料夾名稱與帳密（訪客可留空），連線後瀏覽播放 | 帳密僅存於裝置本機、不會回傳前端；適合集中管理大型無損曲庫 |
-| **電腦／手機資料夾** | 在網頁點選「選擇資料夾」，由瀏覽器讀取標籤並依序串流至 rooNAA | 免重燒記憶卡，隨選即播，並自動預傳下一首達成無縫切換（播放時請保持分頁開啟） |
+| **NAS / SMB 共用** | 內建**掃描區網 SMB 主機**與**自動列出共用資料夾**（自動過濾系統隱藏共享），直接呼叫 Linux 核心 CIFS 唯讀掛載 | 帳密僅存於裝置本機、不會回傳前端；適合集中管理大型無損曲庫並匯入專輯庫 |
 
 - **智慧曲目排序**：優先依檔案內嵌的 `Disc / Track` 編號排序，沒有標籤的檔案則自動退回自然檔名排序（確保 `2.flac` 排在 `10.flac` 之前）。
 - **無縫連續播放（Gapless）**：同取樣率與格式的相鄰曲目會連續送入同一個音訊串流，DAC 不會中斷重鎖。
 - **完整整合**：支援樹莓派 PCM／DSD 升頻、網頁與 HDMI 螢幕封面顯示，以及「上一首／暫停／下一首」控制；當 rooPlayer 透過 Roo Bridge 開始播放時會自動讓出 DAC。
 
-> [!TIP]
-> **USB 儲存裝置**與 **NAS / SMB** 需要內建於新版記憶卡映像檔的核心模組（`usb-storage`、`exfat`、`ntfs3`、`cifs`）。若您使用的是舊版燒錄的記憶卡，請先重新燒錄新版 `.img.xz`；**電腦／手機本機資料夾串流**則可直接透過 `.roona` 線上更新使用。
-
-<img src="docs/images/web-music-usb.webp" width="900" alt="音樂分頁 — USB 儲存裝置瀏覽、實際播放與播放佇列">
+> [!IMPORTANT]
+> **USB 儲存裝置**、**NAS / SMB 掛載**與新版 **`nohz_full` 核心完全隔離** 需要內建於新版記憶卡映像檔的核心模組與開機參數。若您使用的是舊版燒錄的記憶卡，請先重新燒錄新版 `.img.xz`。
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/web-music-smb.webp" alt="音樂分頁 — NAS / SMB 共用資料夾設定"></td>
-<td width="50%"><img src="docs/images/web-music-browser.webp" alt="音樂分頁 — 電腦／手機本機資料夾串流"></td>
+<td width="50%"><img src="docs/images/web-music-usb.webp" alt="音樂資料夾管理 — USB 儲存裝置瀏覽與播放佇列"></td>
+<td width="50%"><img src="docs/images/web-music-smb.webp" alt="音樂資料夾管理 — NAS / SMB 自動探索與共用資料夾清單"></td>
 </tr>
 <tr>
-<td align="center">NAS / SMB 共用資料夾設定</td>
-<td align="center">電腦／手機本機資料夾串流</td>
+<td align="center">USB 儲存裝置瀏覽與播放佇列</td>
+<td align="center">NAS / SMB 自動探索與共用資料夾清單</td>
 </tr>
 </table>
 
@@ -143,18 +147,45 @@ flowchart LR
 
 ### 升頻
 
-<img src="docs/images/web-upsampling.webp" width="900" alt="升頻分頁：升頻方式、DSD 規格、調變器、濾波器、音量餘量與速度測試">
+<img src="docs/images/web-upsampling.webp" width="900" alt="升頻分頁：新增高斯・最小相位濾波器、DSD 規格、調變器、−3 dB 音量餘量與速度測試">
 
-- PCM 最高到 384 kHz，DSD 最高到 DSD512，另可選擇濾波器與調變器（預設音量餘量 `−3 dB`）。
-- 用於資料夾音樂播放、DLNA 與 Spotify Connect。Spotify Connect 要在「音源」分頁另外開啟；rooPlayer 的音訊不在樹莓派升頻。
+- PCM 最高到 384 kHz，DSD 最高到 DSD512，預設音量餘量 `−3 dB`（高電平 100% 無壓縮線性運作），跨家族（48 kHz → 44.1 kHz 家族 DSD）第二級濾波器已升級至 48-tap / β=16.5。
+- 用於音樂播放（專輯庫／USB／NAS／本機資料夾）、DLNA 與 Spotify Connect。Spotify Connect 要在「音源」分頁另外開啟；rooPlayer 的音訊不在樹莓派升頻。
+- 內建 **9 款數位升頻濾波器**（含全新旗艦「**高斯・最小相位**」），針對樹莓派 4 採 2× FFT 分段捲積＋多級半帶倍頻架構最佳化：
+
+| 濾波器 | 20 kHz | 22.05 kHz (Nyquist) | 24 kHz | 相位與特性 |
+| :--- | :---: | :---: | :---: | :--- |
+| **精準・線性相位** | `0.000 dB` | `-142.8 dB` | `-150.5 dB` | 線性相位，中性透明（預設） |
+| **精準・最小相位** | `0.000 dB` | `-142.8 dB` | `-150.8 dB` | 最小相位，升級 1M 點倒頻譜分解 |
+| **平滑・線性相位** | `-4.502 dB` | `-100.4 dB` | `-152.7 dB` | 線性相位，短振鈴、高頻柔和圓潤 |
+| **平滑・最小相位** | `-4.503 dB` | `-100.4 dB` | `-151.5 dB` | 最小相位，超短前振鈴類比韻味 |
+| **高斯・長階** | `0.000 dB` | `-166.6 dB` | `-210.1 dB` | 線性相位，寬鬆立體全能首選 |
+| **高斯・最小相位（新增）** | `-0.088 dB` | **`-237.3 dB`** | **`-296.8 dB`** | **最小相位切趾，零前振鈴、CPU 同高斯長階** |
+| **精準・寬頻** | `0.000 dB` | `-207.8 dB` | `-216.1 dB` | 線性相位，21 kHz 寬頻延伸 |
+| **切趾・陡降** | `0.000 dB` | `-245.5 dB` | `-250.8 dB` | 線性相位，220 dB 深度切趾磚牆 |
+| **百萬階 Sinc** | `0.000 dB` | `-227.3 dB` | `-228.8 dB` | 線性相位，240 dB 阻帶、22 kHz 完整頻寬 |
+
 - 樹莓派能跑到哪個規格，取決於選擇的組合。請先按「測試這台樹莓派的速度」，跑不動的組合會標示出來。
 
-### 傳輸與緩衝
+### 傳輸與極淨微封包
 
-<img src="docs/images/web-transport.webp" width="900" alt="傳輸分頁：四種預設組合、送出方式、緩衝長度與自動加長緩衝">
+<img src="docs/images/web-transport.webp" width="900" alt="傳輸分頁：即時連線品質健康燈號、自動尋找最佳週期（Auto Calibration）、6 組預設組合與 Cycle Time 頻點列">
 
-- 這一頁只影響 Roo Bridge，有「平均」、「低延遲」、「寬鬆」等預設組合。
-- 資料延遲到緩衝快用完時，會自動加長緩衝。
+這一頁控制 **Roo Bridge**（`rooPlayer` ↔ `rooNAA`）的即時網路傳輸節奏，設定變更會立即推送給 `rooPlayer` 生效，無須重新啟動：
+
+- **Diretta 風格單微封包週期模式（Cycle Time）**：
+  - 支援 `50–500 µs`（對應切換基頻 `2–20 kHz`）固定週期單微封包發送（MTU 下限開放至 `128 B`），大幅壓低接收端低頻電源電流脈衝。
+  - 提供一鍵預設卡片：**極淨微封包（100 µs / 10 kHz）**、**超靜音高頻（50 µs / 20 kHz）**、平均（標準）、低延遲、寬鬆（Wi-Fi）與成批對照。
+  - 偵測為 Wi-Fi 連線時自動停用微封包防呆，避免無線環境斷音。
+- **有線網卡硬體「一包一喚醒」與核心完全隔離**：
+  - 啟用單微封包模式時，自動透過 Linux `SIOCETHTOOL` 關閉樹莓派 4 `eth0` 中斷合併（`rx_max_coalesced_frames = 1`、`rx_coalesce_usecs = 0`）並啟用 UDP `SO_BUSY_POLL`，讓網卡嚴格跟隨 `Cycle Time` 同步喚醒；切回一般模式時自動恢復預設值。
+  - 新版映像檔於開機參數啟用 `isolcpus=domain,2,3 nohz_full=2,3 rcu_nocbs=2,3`，讓網路收包（Core 2）與 USB DAC 輸出（Core 3）徹底遠離 Linux 週期性 tick 中斷。
+- **一鍵自動尋找最佳週期（Auto Calibration）與即時健康燈號**：
+  - 透過 `rooPlayer` 播放音樂時按下「**開始自動校準**」，自動依序實測 `500 → 50 µs` 的平均間隔、1–99% 抖動與遺失／中斷數，並自動鎖定最低抖動的甜蜜點。
+  - 播放期間於分頁頂部顯示 **綠／黃／紅即時健康燈號**，客觀驗證目前設定是否穩定。
+
+> [!IMPORTANT]
+> `nohz_full=2,3 rcu_nocbs=2,3` 核心完全隔離位於開機參數 `cmdline.txt`，需**重新燒錄新版 `.img.xz` 記憶卡映像檔**才會生效（僅透過 `.roona` 線上更新仍可使用單微封包、一包一喚醒、自動校準與全新濾波器）。
 
 ## 更新
 
@@ -191,8 +222,8 @@ Soloist 每一版都有使用期限，到期後要下載新版再上傳，網頁
 
 - `src/`：接收端程式與網頁伺服器。`web/index.html`：設定網頁。
 - `src/dlna/`：DLNA 播放。`upnp.rs` 是搜尋、描述、指令與事件；`mod.rs` 是播放與換曲；`http.rs`、`decode.rs`、`dsd.rs` 是讀檔與解碼（Symphonia，MPL-2.0）。
-- `src/local/`：資料夾音樂播放。`storage.rs` 負責 USB 唯讀自動掛載／安全退出、SMB/CIFS 掛載與安全目錄瀏覽；`tags.rs` 負責快速讀取內嵌 `Disc / Track` 與自然檔名排序；`mod.rs` 負責播放佇列、無縫換曲與瀏覽器串流接收（共用 `src/dlna/decode.rs` 與 `dsd.rs` 解碼器）。
-- `src/dsp/`：把 44.1 到 96 kHz 的 PCM 升頻成 PCM（到 384 kHz）或 DSD（到 DSD512），預設關閉。只用於 rooPlayer 以外的來源，rooPlayer 的音訊一律原樣輸出。`filter.rs` 是升頻濾波器，`modulator.rs` 是 DSD 調變器，`speed.rs` 是網頁上的速度測試，都移植自 rooPlayer 的 `roo-dsp`；`mod.rs` 決定輸出格式並接進播放流程。
+- `src/local/`：音樂播放與獨立專輯庫。`storage.rs` 負責 USB 唯讀自動掛載／安全退出、SMB/CIFS 掛載、區網掃描與純 Rust SMB2/3 共享清單查詢；`library.rs` 負責專輯庫索引、封面壓縮快取與搜尋；`tags.rs` 負責快速讀取內嵌 `Disc / Track` 與自然檔名排序；`mod.rs` 負責播放佇列、無縫換曲與瀏覽器邊傳邊播串流。
+- `src/dsp/`：把 44.1 到 96 kHz 的 PCM 升頻成 PCM（到 384 kHz）或 DSD（到 DSD512），預設關閉。只用於 rooPlayer 以外的來源，rooPlayer 的音訊一律原樣輸出。`filter.rs` 與 `gauss_pro_mp.rs` 是 9 款升頻濾波器，`modulator.rs` 是 DSD 調變器，`speed.rs` 是網頁上的速度測試，都移植自 rooPlayer 的 `roo-dsp`；`mod.rs` 決定輸出格式並接進播放流程。
 - `src/dsp/cut.rs`：升頻成 DSD 時，暫停與停止的淡入淡出。DSD 不能調音量，所以把那一小段重新調變，再找兩邊累計值相同的位置接回去。PCM 的淡入淡出在 `src/stream.rs`；原生 DSD 與 DoP 不處理。
 - `src/network.rs`：Jumbo Frame 的網路驅動與 Wi-Fi，都預設關閉，關閉時不載入任何東西。
 - `extras/`：這兩項功能用到的檔案，包在主程式裡，所以網頁更新就能送達。`build-driver.sh` 與 `build-wifi.sh` 在 Ubuntu 26.04 的容器內重新製作 `extras/built/`。核心換版時兩個都要重做。授權在 `extras/LICENSES.txt`。

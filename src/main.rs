@@ -239,6 +239,9 @@ fn main() {
     }
     let max_mtu = system::raise_mtu(settings.network.jumbo);
     let wifi = settings.wifi.enabled && system::wifi_power(&settings);
+    if settings.transport.single_packet && !wifi {
+        system::set_rx_immediate(true);
+    }
     let model = system::model();
     let app = Arc::new(App {
         id: system::network_card().0,

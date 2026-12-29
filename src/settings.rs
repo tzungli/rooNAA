@@ -41,6 +41,9 @@ pub enum Timing {
 #[serde(default)]
 pub struct Transport {
     pub pacing: Pacing,
+    /// When true (with `Pacing::Fixed`, wired only), sends at most one micro-packet per `interval_us`
+    /// cycle and switches the wired NIC to 1-packet-per-IRQ immediate mode.
+    pub single_packet: bool,
     pub interval_us: u32,
     /// Lower end for `Pacing::Random`.
     pub interval_min_us: u32,
@@ -67,6 +70,7 @@ impl Default for Transport {
     fn default() -> Self {
         Self {
             pacing: Pacing::Auto,
+            single_packet: false,
             interval_us: 1000,
             interval_min_us: 300,
             limit_us: 200,
@@ -275,6 +279,17 @@ pub struct SmbShare {
     pub version: String,
 }
 
+/// A folder imported into rooNAA's standalone Album Library.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct MusicFolder {
+    /// "usb" or "smb"
+    pub source: String,
+    pub id: String,
+    pub path: String,
+    pub label: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -299,6 +314,8 @@ pub struct Settings {
     pub update: UpdateMode,
     /// Saved SMB/CIFS network shared folders.
     pub smb: Vec<SmbShare>,
+    /// Imported music folders for the standalone Album Library.
+    pub music_folders: Vec<MusicFolder>,
     /// One-time migration flag: upgrades the old -4.0 dB default headroom to -3.0 dB once.
     #[serde(default)]
     pub headroom_default_v3: bool,
@@ -324,6 +341,7 @@ impl Default for Settings {
             wifi: WifiSettings::default(),
             update: UpdateMode::Notify,
             smb: Vec::new(),
+            music_folders: Vec::new(),
             headroom_default_v3: true,
         }
     }
@@ -340,7 +358,15 @@ impl Settings {
     /// on top of the length that was set, which is then really there against delays of the network.
     pub fn for_sender(&self, link: Link) -> Transport {
         let mtu = self.transport.mtu.min(link.max_mtu);
-        Transport { mtu, buffer_ms: (self.buffer_ms(link) + self.usb_buffer_ms).min(4000), ..self.transport.clone() }
+        let single_packet = self.transport.single_packet && !link.wifi;
+        let interval_us = if link.wifi { self.transport.interval_us.max(500) } else { self.transport.interval_us };
+        Transport {
+            mtu,
+            single_packet,
+            interval_us,
+            buffer_ms: (self.buffer_ms(link) + self.usb_buffer_ms).min(4000),
+            ..self.transport.clone()
+        }
     }
 
     /// Brings every value into its range. An address that cannot work is an error.
@@ -366,10 +392,10 @@ impl Settings {
         }
         u.headroom_db = if u.headroom_db.is_finite() { u.headroom_db.clamp(-12.0, 0.0) } else { Upsampling::default().headroom_db };
         let t = &mut self.transport;
-        t.interval_us = t.interval_us.clamp(100, 100_000);
-        t.interval_min_us = t.interval_min_us.clamp(100, t.interval_us);
+        t.interval_us = t.interval_us.clamp(50, 100_000);
+        t.interval_min_us = t.interval_min_us.clamp(50, t.interval_us);
         t.limit_us = t.limit_us.clamp(50, 10_000);
-        t.mtu = t.mtu.clamp(576, if self.network.jumbo { 9000 } else { 1500 });
+        t.mtu = t.mtu.clamp(128, if self.network.jumbo { 9000 } else { 1500 });
         t.buffer_ms = t.buffer_ms.clamp(50, 4000);
         t.buffer_max_ms = t.buffer_max_ms.clamp(100, 4000);
         t.buffer_grown_ms = t.buffer_grown_ms.min(t.buffer_max_ms);
@@ -430,9 +456,17 @@ mod tests {
 
     #[test]
     fn values_are_limited_and_wrong_addresses_refused() {
-        let mut s: Settings = serde_json::from_str(r#"{"name":"\n","transport":{"interval_us":1,"mtu":9000}}"#).unwrap();
+        let mut s: Settings = serde_json::from_str(r#"{"name":"\n","transport":{"interval_us":1,"mtu":9000,"single_packet":true}}"#).unwrap();
         s = s.checked().unwrap();
-        assert_eq!((s.name.as_str(), s.transport.interval_us, s.transport.mtu, s.transport.buffer_ms), ("rooNAA", 100, 1500, 500));
+        assert_eq!((s.name.as_str(), s.transport.interval_us, s.transport.mtu, s.transport.buffer_ms), ("rooNAA", 50, 1500, 500));
+        // Wi-Fi automatically disables micro-packet flooding
+        assert!(s.for_sender(Link { max_mtu: 1500, wifi: false }).single_packet);
+        assert!(!s.for_sender(Link { max_mtu: 1500, wifi: true }).single_packet);
+        assert!(s.for_sender(Link { max_mtu: 1500, wifi: true }).interval_us >= 500);
+        // Micro-MTU down to 128 bytes is accepted
+        let mut s_micro: Settings = serde_json::from_str(r#"{"transport":{"mtu":50}}"#).unwrap();
+        s_micro = s_micro.checked().unwrap();
+        assert_eq!(s_micro.transport.mtu, 128);
         let net = |a: &str, p, g: &str| {
             let network = Network { fixed: true, address: a.into(), prefix: p, gateway: g.into(), jumbo: false };
             Settings { network, ..Settings::default() }.checked().map(|_| ())

@@ -161,12 +161,22 @@ pub fn receive(app: Arc<App>, port: u16) {
     let mut buf = vec![0u8; 65536];
     let mut out = Vec::with_capacity(2048);
     let mut timeout = Duration::ZERO;
+    let mut busy_poll = -1i32;
     loop {
         let link = app.link();
-        let (info, wanted) = {
+        let (info, wanted, immediate) = {
             let s = locked(&app.settings);
-            (Duration::from_micros(s.transport.info_us as u64), s.transport.buffer_auto.then(|| s.buffer_ms(link)))
+            (
+                Duration::from_micros(s.transport.info_us as u64),
+                s.transport.buffer_auto.then(|| s.buffer_ms(link)),
+                s.transport.single_packet && !link.wifi,
+            )
         };
+        let want_poll = if immediate { 50 } else { 0 };
+        if want_poll != busy_poll {
+            crate::system::set_udp_busy_poll(socket.as_raw_fd(), want_poll);
+            busy_poll = want_poll;
+        }
         let wait = info.min(Duration::from_millis(100));
         if wait != timeout {
             let _ = socket.set_read_timeout(Some(wait));

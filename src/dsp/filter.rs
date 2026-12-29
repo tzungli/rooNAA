@@ -18,21 +18,32 @@ pub enum Filter {
     SmoothLinear,
     SmoothMin,
     GaussLong,
+    HqpPsgLongMp,
     Wide,
     Apodizing,
     SincM,
 }
 
 impl Filter {
-    pub const ALL: [Self; 8] =
-        [Self::PreciseLinear, Self::PreciseMin, Self::SmoothLinear, Self::SmoothMin, Self::GaussLong, Self::Wide, Self::Apodizing, Self::SincM];
+    pub const ALL: [Self; 9] = [
+        Self::PreciseLinear,
+        Self::PreciseMin,
+        Self::SmoothLinear,
+        Self::SmoothMin,
+        Self::GaussLong,
+        Self::HqpPsgLongMp,
+        Self::Wide,
+        Self::Apodizing,
+        Self::SincM,
+    ];
 
     /// Input samples on each side of the middle.
     fn half(self) -> usize {
         match self {
             Self::PreciseLinear | Self::PreciseMin => 116,
-            Self::SmoothLinear | Self::SmoothMin => 32,
+            Self::SmoothLinear | Self::SmoothMin => 72,
             Self::GaussLong => 224,
+            Self::HqpPsgLongMp => 256,
             Self::Wide => 260,
             Self::Apodizing => 2048,
             Self::SincM => 32767,
@@ -40,7 +51,7 @@ impl Filter {
     }
 
     fn minimum_phase(self) -> bool {
-        matches!(self, Self::PreciseMin | Self::SmoothMin)
+        matches!(self, Self::PreciseMin | Self::SmoothMin | Self::HqpPsgLongMp)
     }
 
     /// Input samples that are calculated together, for the filters that are too long for sums.
@@ -48,7 +59,7 @@ impl Filter {
         match self {
             // Even the spectra of these stay in the fastest memory of the processor
             Self::PreciseLinear | Self::PreciseMin => Some(256),
-            Self::GaussLong | Self::Wide => Some(512),
+            Self::GaussLong | Self::HqpPsgLongMp | Self::Wide => Some(512),
             Self::Apodizing => Some(2048),
             Self::SincM => Some(4096),
             Self::SmoothLinear | Self::SmoothMin => None,
@@ -67,20 +78,33 @@ impl Filter {
         // The cut-off is a part of the source's sample rate
         let (cutoff, window) = match self {
             Self::PreciseLinear | Self::PreciseMin => (0.4767, kaiser(for_db(140.0))),
-            Self::SmoothLinear | Self::SmoothMin => (0.45, gauss(0.35)),
-            Self::GaussLong => (0.476, gauss(0.17)),
+            Self::SmoothLinear | Self::SmoothMin => (0.456, gauss(0.215)),
+            Self::GaussLong | Self::HqpPsgLongMp => (0.476, gauss(0.17)),
             Self::Wide => {
                 let pass = 21_000.0 / 44_100.0;
                 (pass + (0.5 - pass) * 0.45, kaiser(21.3))
             }
-            Self::Apodizing => (0.4820, kaiser(for_db(195.0))),
-            Self::SincM => (0.4994, kaiser(for_db(175.0))),
+            Self::Apodizing => (0.4820, kaiser(for_db(220.0))),
+            Self::SincM => (0.4994, kaiser(for_db(240.0))),
         };
         move |at: f64| if at.abs() > half { 0.0 } else { sinc(2.0 * cutoff * at) * window(at / half) }
     }
 
     /// One row of taps for each of the `ratio` samples that are made of one, oldest input last.
     fn rows(self, ratio: usize) -> Rows {
+        if self == Self::HqpPsgLongMp {
+            let h2x = super::gauss_pro_mp::linear_2x();
+            let h_mp = minimum_phase(&h2x);
+            let len = 2 * self.half() + 1;
+            let mut rows: Vec<Vec<f64>> = (0..2)
+                .map(|p| (0..len).map(|k| h_mp.get(k * 2 + p).copied().unwrap_or(0.0)).collect())
+                .collect();
+            for r in &mut rows {
+                let sum: f64 = r.iter().sum();
+                r.iter_mut().for_each(|v| *v /= sum);
+            }
+            return Rows { rows, after: 0 };
+        }
         let (half, h) = (self.half(), self.response());
         let len = 2 * half + 1;
         let mut rows: Vec<Vec<f64>> = if self.minimum_phase() {
@@ -124,7 +148,7 @@ pub(super) fn bessel_i0(x: f64) -> f64 {
 /// The same frequency response with everything after the start, by way of the cepstrum.
 fn minimum_phase(h: &[f64]) -> Vec<f64> {
     let len = h.len();
-    let n = (16 * len).next_power_of_two().clamp(4096, 524_288);
+    let n = (16 * len).next_power_of_two().clamp(4096, 1_048_576);
     let mut b = vec![Complex::new(0.0, 0.0); n];
     for (i, v) in h.iter().enumerate() {
         b[(n + i - len / 2) % n].re = *v;
@@ -132,8 +156,11 @@ fn minimum_phase(h: &[f64]) -> Vec<f64> {
     let mut planner = FftPlanner::new();
     let (there, back) = (planner.plan_fft_forward(n), planner.plan_fft_inverse(n));
     there.process(&mut b);
+    let peak = b.iter().map(|v| v.norm()).fold(0.0f64, f64::max).max(1e-18);
+    let floor_sq = (peak * 1e-16).powi(2);
     for v in &mut b {
-        *v = Complex::new(v.norm().max(1e-15).ln() / n as f64, 0.0);
+        let mag = (v.norm_sqr() + floor_sq).sqrt().max(1e-18);
+        *v = Complex::new(mag.ln() / n as f64, 0.0);
     }
     back.process(&mut b);
     for i in 1..n / 2 {
@@ -145,8 +172,8 @@ fn minimum_phase(h: &[f64]) -> Vec<f64> {
         *v = Complex::from_polar(v.re.min(40.0).exp() / n as f64, v.im);
     }
     back.process(&mut b);
-    // The end fades out
-    let fade = (len / 25).max(8);
+    // Gentle 1.5% cosine tail fade eliminates truncation step without adding passband ripple
+    let fade = (len / 64).max(4);
     let from = len - fade;
     (0..len).map(|i| b[i].re * if i < from { 1.0 } else { 0.5 * (1.0 + (PI * (i - from) as f64 / fade as f64).cos()) }).collect()
 }
@@ -215,8 +242,9 @@ pub fn design(filter: Filter, ratio: usize) -> Arc<Design> {
     if let Some(d) = kept.iter().find(|k| (k.0, k.1) == (filter, ratio)) {
         return d.2.clone();
     }
-    let Rows { rows, after } = filter.rows(ratio);
-    let mut rows: Vec<_> = rows.into_iter().step_by(ratio / 2).collect();
+    let Rows { rows, after } = filter.rows(if filter == Filter::HqpPsgLongMp { 2 } else { ratio });
+    let step = if filter == Filter::HqpPsgLongMp { 1 } else { ratio / 2 };
+    let mut rows: Vec<_> = rows.into_iter().step_by(step).collect();
     let kind = match filter.block() {
         None => {
             for r in &mut rows {
@@ -461,7 +489,8 @@ const IMAGE_FILTER: [[f64; 16]; 4] = [
 
 /// From 384 kHz to 1411.2 kHz, for sources of 48 kHz and a DAC that takes only multiples of 44.1 kHz.
 const CROSS: (usize, usize) = (147, 40);
-const CROSS_TAPS: usize = 32;
+const CROSS_TAPS: usize = 48;
+const CROSS_BETA: f64 = 16.5;
 
 pub struct Second {
     rows: Steps,
@@ -481,12 +510,12 @@ impl Second {
             return Self { held: vec![0.0; rows.len() / 2 - 1], rows: Steps::Four(rows) };
         }
         let half = (CROSS_TAPS / 2) as f64;
-        let top = bessel_i0(14.0);
+        let top = bessel_i0(CROSS_BETA);
         let row = |p: usize| {
             let r: Vec<f64> = (0..CROSS_TAPS)
                 .map(|i| {
                     let at = p as f64 / CROSS.0 as f64 - (i as f64 - half + 1.0);
-                    sinc(0.80 * at) * bessel_i0(14.0 * (1.0 - (at / half).powi(2)).max(0.0).sqrt()) / top
+                    sinc(0.80 * at) * bessel_i0(CROSS_BETA * (1.0 - (at / half).powi(2)).max(0.0).sqrt()) / top
                 })
                 .collect();
             let sum: f64 = r.iter().sum();
@@ -559,7 +588,27 @@ mod tests {
             }
         }
         let at = |hz: f64| level(Filter::SincM, 2, hz / 44_100.0);
-        assert!(at(22_000.0).abs() < 0.01 && at(22_051.0) < -170.0, "{} {}", at(22_000.0), at(22_051.0));
+        assert!(at(22_000.0).abs() < 0.01 && at(22_051.0) < -225.0, "{} {}", at(22_000.0), at(22_051.0));
+        let gp = |hz: f64| level(Filter::HqpPsgLongMp, 2, hz / 44_100.0);
+        assert!(gp(19_000.0).abs() < 0.01 && gp(20_000.0) > -0.15 && gp(22_050.0) < -230.0 && gp(24_000.0) < -260.0, "HqpPsgLongMp: 20k={}, 22.05k={}, 24k={}", gp(20_000.0), gp(22_050.0), gp(24_000.0));
+    }
+
+    #[test]
+    fn report_upgraded_filter_metrics() {
+        for filter in Filter::ALL {
+            let at = |hz: f64| level(filter, 2, hz / 44_100.0);
+            println!(
+                "{filter:?}: 20k={:+.4}dB  22.05k={:.1}dB  24k={:.1}dB  30k={:.1}dB",
+                at(20_000.0),
+                at(22_050.0),
+                at(24_000.0),
+                at(30_000.0)
+            );
+        }
+        // Verify HqpPsgLongMp peak is near start (strictly minimum-phase)
+        let r = Filter::HqpPsgLongMp.rows(2).rows;
+        let peak = r[0].iter().chain(&r[1]).fold(0.0f64, |m, v| m.max(v.abs()));
+        assert!(r[0][..16].iter().chain(&r[1][..16]).any(|v| v.abs() == peak));
     }
 
     #[test]

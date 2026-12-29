@@ -417,6 +417,31 @@ fn act(app: &Arc<App>, path: &str, body: &[u8]) -> Option<Result<Value, String>>
         "/api/local/smb/delete" => serde_json::from_slice::<Value>(body)
             .map_err(|e| e.to_string())
             .and_then(|v| app.local_smb_delete(v["id"].as_str().unwrap_or(""))),
+        "/api/local/smb/scan" => Ok(json!({ "ok": true, "hosts": crate::local::storage::scan_smb_hosts() })),
+        "/api/local/smb/shares" => serde_json::from_slice::<Value>(body)
+            .map_err(|e| e.to_string())
+            .and_then(|v| {
+                let host = v["host"].as_str().unwrap_or("");
+                let user = v["username"].as_str().unwrap_or("");
+                let pass = v["password"].as_str().unwrap_or("");
+                crate::local::storage::list_smb_shares(host, user, pass).map(|shares| json!({ "ok": true, "shares": shares }))
+            }),
+        "/api/local/folders/add" => serde_json::from_slice::<crate::settings::MusicFolder>(body)
+            .map_err(|e| e.to_string())
+            .and_then(|f| app.local_folder_add(f)),
+        "/api/local/folders/remove" => serde_json::from_slice::<Value>(body)
+            .map_err(|e| e.to_string())
+            .and_then(|v| {
+                app.local_folder_remove(
+                    v["source"].as_str().unwrap_or(""),
+                    v["id"].as_str().unwrap_or(""),
+                    v["path"].as_str().unwrap_or(""),
+                )
+            }),
+        "/api/local/scan" => app.local_library_scan(),
+        "/api/local/album/play" => serde_json::from_slice::<Value>(body)
+            .map_err(|e| e.to_string())
+            .and_then(|v| app.local_play_album(v["id"].as_str().unwrap_or(""), v["index"].as_u64().unwrap_or(0) as usize)),
         "/api/local/browser/queue" => serde_json::from_slice::<Value>(body)
             .map_err(|e| e.to_string())
             .and_then(|v| {
@@ -445,6 +470,18 @@ fn answer(app: &Arc<App>, mut socket: TcpStream) -> std::io::Result<()> {
         }
         socket.write_all((head + "\r\n").as_bytes())?;
         return if r.method == "HEAD" { Ok(()) } else { socket.write_all(&a.body) };
+    }
+    if let Some(id) = path.strip_prefix("/api/local/album-cover/").filter(|_| r.method == "GET" && is_own_host(&r.host)) {
+        if let Some(data) = app.local.library.album_cover(&app.local.storage, id) {
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nCache-Control: private, max-age=86400\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+                data.len()
+            );
+            socket.write_all(head.as_bytes())?;
+            return socket.write_all(&data);
+        }
+        let head = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        return socket.write_all(head.as_bytes());
     }
     if let Some(c) = path.strip_prefix("/api/cover/").filter(|_| r.method == "GET" && is_own_host(&r.host)).and_then(|id| app.now.cover(id)) {
         // The address changes with the picture
@@ -478,6 +515,18 @@ fn answer(app: &Arc<App>, mut socket: TcpStream) -> std::io::Result<()> {
             match app.local_browse(&src, &id, &p) {
                 Ok(b) => ("200 OK", "application/json", json!({ "ok": true, "browse": b }).to_string()),
                 Err(e) => ("400 Bad Request", "application/json", json!({ "ok": false, "error": e }).to_string()),
+            }
+        }
+        ("GET", "/api/local/albums") => {
+            let q = query_param(&r.path, "q").unwrap_or_default();
+            let albums = app.local.library.list_albums(&q);
+            ("200 OK", "application/json", json!({ "ok": true, "albums": albums }).to_string())
+        }
+        ("GET", "/api/local/album") => {
+            let id = query_param(&r.path, "id").unwrap_or_default();
+            match app.local.library.get_album(&id) {
+                Some(a) => ("200 OK", "application/json", json!({ "ok": true, "album": a }).to_string()),
+                None => ("404 Not Found", "application/json", json!({ "ok": false, "error": "not_found" }).to_string()),
             }
         }
         ("GET", "/api/log") => ("200 OK", text, crate::read_log()),

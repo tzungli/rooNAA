@@ -41,7 +41,16 @@ impl Report {
     /// `times` is the source as a multiple of 44.1 or 48 kHz. Twice the samples take at most twice the
     /// time, because fewer steps follow to the same rate.
     pub fn fits_filter(&self, filter: Filter, times: u32) -> bool {
-        self.filters.iter().any(|f| f.0 == filter && f.1 >= NEEDED * times as f32)
+        let needed = NEEDED * times as f32;
+        if let Some(f) = self.filters.iter().find(|f| f.0 == filter) {
+            return f.1 >= needed;
+        }
+        // Backward compatibility for cached speed reports from earlier versions without HqpPsgLongMp:
+        // HqpPsgLongMp (half=256, block=512) has the same FFT cost as Wide (half=260, block=512).
+        if filter == Filter::HqpPsgLongMp {
+            return self.filters.iter().any(|f| f.0 == Filter::Wide && f.1 >= needed);
+        }
+        false
     }
 }
 
