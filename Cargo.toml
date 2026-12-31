@@ -2,7 +2,7 @@
 # only thing they share is the protocol in PROTOCOL.md.
 [package]
 name = "roona"
-version = "0.6.8"
+version = "0.6.9"
 edition = "2021"
 
 [workspace]
@@ -20,6 +20,8 @@ rustybuzz = "0.20"
 ab_glyph_rasterizer = "0.1"
 # Spotify: its archive is a .tar.gz, and its covers only come over encrypted connections
 flate2 = "1"
+bzip2-rs = "0.1"
+ruzstd = "0.7"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1"
 # The signature of new versions. Also what rustls uses

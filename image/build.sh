@@ -36,7 +36,7 @@ ln -s busybox "$ram/bin/sh"
 install -m 755 "$here/init" "$ram/init"
 install -m 755 "$here/network" "$here/dhcp" "$ram/etc/"
 { cat "$here/modules"; [ -z "${EXTRA_MODULES:-}" ] || tr ' ' '\n' <<< "$EXTRA_MODULES"; } > "$ram/etc/modules"
-{ echo snd_usb_audio; cat "$ram/etc/modules"; } | while read -r m; do
+{ echo snd_usb_audio; echo snd-dummy; echo dwc2; echo libcomposite; echo usb_f_uac2; cat "$ram/etc/modules"; } | while read -r m; do
     modprobe -d "$mods" -S "$kernel" --show-depends "$m" | awk '$1 == "insmod" {print $2}'
 done | sort -u | while read -r f; do
     # busybox cannot read compressed modules
@@ -85,7 +85,7 @@ cat "$work/pkg/linux-firmware-raspi/usr/share/doc/linux-firmware-raspi/copyright
 put "$here/config.txt" "$here/cmdline.txt" "$work/out"/{vmlinuz,initrd.img,roona.id,LICENSES.txt} ::
 put "$fw"/{start4.elf,fixup4.dat} "$dt"/broadcom/{bcm2711-rpi-4-b,bcm2712-rpi-5-b,bcm2712d0-rpi-5-b}.dtb ::
 mmd -i "$fat" ::overlays
-for o in overlay_map.dtb disable-wifi.dtbo disable-wifi-pi5.dtbo disable-bt.dtbo disable-bt-pi5.dtbo bcm2712d0.dtbo; do
+for o in overlay_map.dtb disable-wifi.dtbo disable-wifi-pi5.dtbo disable-bt.dtbo disable-bt-pi5.dtbo bcm2712d0.dtbo dwc2.dtbo; do
     [ ! -e "$dt/overlays/$o" ] || put "$dt/overlays/$o" ::overlays
 done
 

@@ -17,7 +17,8 @@ h1{font-size:19px;line-height:1.25;margin:0;overflow-wrap:anywhere}
 h2{font-size:19px;line-height:1.3;margin:0 0 8px}
 header img{grid-row:1/3}
 header span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;grid-area:2/2;color:var(--dim);font-size:12.5px;line-height:1.3}
-#lang{grid-area:1/3/3/4}
+.hdr-actions{grid-area:1/3/3/4;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.hdr-actions button{white-space:nowrap}
 section{background:var(--card);border-radius:3px;padding:20px 24px 14px;margin-bottom:14px}
 .dim{color:var(--dim)}
 .bad{color:var(--bad)}.ok{color:var(--ok)}
@@ -103,6 +104,11 @@ nav button[aria-selected=true]{background:var(--accent);color:var(--on)}
 .alb-art img{width:100%;height:100%;object-fit:cover;display:block}
 .alb-art svg{width:46%;height:46%;fill:none;stroke:var(--dim);stroke-width:1.4;opacity:.55}
 .alb-art img:not([hidden])+svg{display:none}
+.alb-fav-btn{position:absolute;top:6px;right:6px;width:30px;height:30px;min-height:0;padding:0;border-radius:50%;background:rgba(15,16,24,.58);color:#fff;font-size:15px;line-height:1;display:grid;place-items:center;opacity:0;transition:opacity .15s,transform .15s}
+.alb-card:hover .alb-fav-btn,.alb-fav-btn.on{opacity:1}
+.alb-fav-btn:hover{transform:scale(1.1)}
+.alb-fav-btn.on{color:#ff5c8a;background:rgba(15,16,24,.8)}
+#albFavFilter.active{background:var(--accent);color:var(--on)}
 .alb-title{font-weight:600;font-size:13.5px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .alb-grid.sz-sm .alb-title{font-size:12.5px}
 .alb-grid.sz-lg .alb-title{font-size:14.5px}
@@ -244,7 +250,7 @@ nav{grid-template-columns:repeat(4,1fr)}
 </style>
 </head>
 <body>
-<header><img src="/icon.svg" alt="" width="54" height="42"><h1 id="title">rooNAA</h1><span id="sub"></span><button id="lang">English</button></header>
+<header><img src="/icon.svg" alt="" width="54" height="42"><h1 id="title">rooNAA</h1><span id="sub"></span><div class="hdr-actions"><button id="naaQuickBtn" hidden></button><button id="lang">English</button></div></header>
 <main>
 <div id="cols">
 <section id="panel">
@@ -287,6 +293,18 @@ nav{grid-template-columns:repeat(4,1fr)}
         <input type="text" id="albSearch" autocomplete="off" spellcheck="false">
         <button id="albSearchClear" hidden aria-label="Clear">×</button>
       </div>
+      <button id="albFavFilter" data-t="albFav"></button>
+      <select id="albSort" style="min-height:36px;padding:4px 10px;border-radius:4px;background:var(--tone);border:0;color:var(--text);font:inherit;font-size:13.5px">
+        <option value="title_asc" data-t="sortTitleAsc"></option>
+        <option value="title_desc" data-t="sortTitleDesc"></option>
+        <option value="added_desc" data-t="sortAddedDesc"></option>
+        <option value="added_asc" data-t="sortAddedAsc"></option>
+        <option value="artist_asc" data-t="sortArtistAsc"></option>
+        <option value="artist_desc" data-t="sortArtistDesc"></option>
+        <option value="fav_first" data-t="sortFavFirst"></option>
+        <option value="tracks_desc" data-t="sortTracksDesc"></option>
+        <option value="format" data-t="sortFormat"></option>
+      </select>
       <div class="sz-grp" id="albSizeBtns" role="group">
         <button data-sz="sm" data-t="szSm"></button>
         <button data-sz="md" data-t="szMd"></button>
@@ -317,7 +335,7 @@ nav{grid-template-columns:repeat(4,1fr)}
         <div class="alb-head-info">
           <h3 id="albDetailTitle"></h3>
           <p class="dim" id="albDetailMeta"></p>
-          <div class="buttons" style="margin:0"><button class="main" id="albPlayBtn" data-t="albPlay"></button></div>
+          <div class="buttons" style="margin:0"><button class="main" id="albPlayBtn" data-t="albPlay"></button><button id="albDetailFavBtn"></button></div>
         </div>
       </div>
       <ul class="m-list" id="albTrackList"></ul>
@@ -424,11 +442,39 @@ nav{grid-template-columns:repeat(4,1fr)}
   <details class="more"><summary data-t="advanced"></summary>
   <label class="row"><span data-t="usbBuffer"></span><input type="number" min="20" max="500" step="10" data-s="usb_buffer_ms"><i class="unit">ms</i></label>
   <label class="row"><span data-t="usbPeriod"></span><input type="number" min="1000" max="50000" step="500" data-s="usb_period_us"><i class="unit">µs</i></label>
+  <label class="row"><span><b data-t="dummyDac"></b><small data-t="dummyDacHint"></small></span><input type="checkbox" data-s="dummy_dac"></label>
   </details>
 </section>
 </div>
 
 <div role="tabpanel" id="page-source" hidden>
+<section>
+  <h2>HQPlayer NAA</h2>
+  <label class="row"><span><b data-t="naaOn"></b><small data-t="naaOnHint"></small></span><input type="checkbox" data-s="hqp_naa.enabled"></label>
+  <p id="naaState" style="margin:8px 0"></p>
+  <div class="bar" id="naaBar" hidden style="margin:8px 0"><i></i></div>
+  <div class="row"><span><b data-t="naaProgram"></b><small id="naaInfo"></small></span><button id="naaDownload" class="main" data-t="naaDownload"></button><button id="naaUpload" data-t="naaUpload"></button><button id="naaRemove" data-t="spRemove"></button></div>
+  <input type="file" id="naaFile" accept=".deb" hidden>
+</section>
+
+<section>
+  <h2>Roon Bridge</h2>
+  <label class="row"><span><b data-t="roonOn"></b><small data-t="roonOnHint"></small></span><input type="checkbox" data-s="roon_bridge.enabled"></label>
+  <p id="roonState" style="margin:8px 0"></p>
+  <div class="bar" id="roonBar" hidden style="margin:8px 0"><i></i></div>
+  <div class="row"><span><b data-t="roonProgram"></b><small id="roonInfo"></small></span><button id="roonDownload" class="main" data-t="naaDownload"></button><button id="roonUpload" data-t="roonUpload"></button><button id="roonRemove" data-t="spRemove"></button></div>
+  <input type="file" id="roonFile" accept=".bz2,.tar.bz2" hidden>
+</section>
+
+<section>
+  <h2 data-t="uacTitle"></h2>
+  <label class="row"><span><b data-t="uacOn"></b><small data-t="uacOnHint"></small></span><input type="checkbox" data-s="uac2.enabled"></label>
+  <div id="uac">
+    <p id="uacState" style="margin:8px 0"></p>
+    <label class="row"><span><b data-t="uacUp"></b><small id="uacUpNote"></small></span><input type="checkbox" data-s="uac2.upsampling"></label>
+  </div>
+</section>
+
 <section>
   <h2>DLNA / UPnP</h2>
   <label class="row"><span><b data-t="dlna"></b><small data-t="dlnaHint"></small></span><input type="checkbox" data-s="dlna.enabled"></label>
@@ -523,6 +569,13 @@ nav{grid-template-columns:repeat(4,1fr)}
   <div class="buttons"><button class="main" id="updInstall" data-t="updInstall" hidden></button><button id="updCheck" data-t="updCheck"></button><button id="update" data-t="update"></button></div>
 </section>
 
+<section id="backup">
+  <h2 data-t="bakTitle"></h2>
+  <p class="dim" data-t="bakHint" style="margin:0 0 12px"></p>
+  <div class="buttons"><button class="main" id="bakExport" data-t="bakExport"></button><button id="bakImport" data-t="bakImport"></button></div>
+  <input type="file" id="bakFile" accept=".roobak" hidden>
+</section>
+
 <section>
   <h2 data-t="unit"></h2>
   <label class="row"><span data-t="name"></span><input type="text" maxlength="40" data-s="name"></label>
@@ -552,8 +605,12 @@ nav{grid-template-columns:repeat(4,1fr)}
 <dialog id="ask" aria-labelledby="askText"><p id="askText"></p><form method="dialog" class="buttons"><button value="" data-t="no"></button><button value="yes" class="main" data-t="yes"></button></form></dialog>
 
 <script>
-const T={zh:{lang:'English',dac:'DAC',device:'使用的 DAC',first:'自動（第一台 USB DAC）',dsd:'DSD 傳送方式',dsdAuto:'原生優先，不支援時用 DoP',dsdDop:'只用 DoP',dsdOff:'不接收 DSD',mute:'換取樣率後的靜音',muteHint:'開頭被切掉時加長',usbBuffer:'USB 緩衝',usbPeriod:'USB 每次寫入長度',
-dlna:'接收 DLNA 播放',dlnaHint:'讓手機 App 或其他播放器播放到這台裝置。rooPlayer 用 Roo Bridge 播放時優先，DLNA 不會打斷它',vol:'DLNA 音量',volHint:'音量 100 才是位元完整與原生 DSD。低於 100 時，原生 DSD 會先轉成 PCM 才能調整。升頻時，音量在升頻前調整',volVariable:'由控制 App 調整',volFixed:'固定 100（由 DAC 或擴大機調整）',startVol:'開機後的 DLNA 音量',startVolHint:'0 到 100',
+const T={zh:{lang:'English',dac:'DAC',device:'使用的 DAC',first:'自動（第一台 USB DAC）',dsd:'DSD 傳送方式',dsdAuto:'原生優先，不支援時用 DoP',dsdDop:'只用 DoP',dsdOff:'不接收 DSD',mute:'換取樣率後的靜音',muteHint:'開頭被切掉時加長',usbBuffer:'USB 緩衝',usbPeriod:'USB 每次寫入長度',dummyDac:'虛擬音效卡（測試用）',dummyDacHint:'載入 snd-dummy 虛擬裝置，未接實體 DAC 時也能讓 rooNAA 與 HQPlayer 偵測到；日常聆聽請關閉（需重燒 0.6.9+ 映像檔）',
+dlna:'接收 DLNA 播放',dlnaHint:'讓手機 App 或其他播放器播放到這台裝置。rooPlayer 用 Roo Bridge 播放時優先，DLNA 不會打斷它',
+naaOn:'啟用 HQPlayer NAA 接收端（常駐並存）',naaOnHint:'與 rooNAA 同時常駐待機，不需手動切換；HQPlayer 播放時跳過所有內部處理直通 USB DAC（請先暫停其他音源以釋放 DAC）',naaProgram:'networkaudiod 程式',naaDownload:'從官網下載安裝',naaUpload:'手動上傳 .deb',
+roonOn:'啟用 Roon Bridge 接收端（常駐並存）',roonOnHint:'與 rooNAA 同時常駐待機，不需手動切換；Roon 播放時跳過所有內部處理，以 Bit-Perfect RAAT 直通 USB DAC',roonProgram:'Roon Bridge 程式',roonUpload:'手動上傳 .tar.bz2',roonNoFile:'尚未安裝。Roon Bridge 屬 Roon Labs 專有軟體，可點右側按鈕直接從官網下載 ARM64 版本，或手動上傳 RoonBridge_linuxarmv8.tar.bz2',roonInstalled:v=>`已安裝版本：${v}`,roonRemoveAsk:'移除已安裝的 Roon Bridge 程式並關閉此接收端？',roonStates:{off:'已關閉',not_installed:'尚未安裝 Roon Bridge',downloading:'正在從 Roon 官網下載 Roon Bridge…',starting:'正在背景啟動 Roon Bridge…',running:'運作中 · 已與 rooNAA 同時常駐待機',failed:'無法啟動 Roon Bridge'},roonFiles:{too_large:'檔案太大',not_bz2:'這不是有效的 .tar.bz2 檔案',archive:'壓縮檔內容不完整',no_roonbridge:'找不到 RoonBridge 執行檔',wrong_arch:'這不是 ARM64（樹莓派）版本，請選擇 linuxarmv8.tar.bz2',busy:'正在下載中，請稍候',room:'記憶卡空間不足'},naaNoFile:'尚未安裝。Signalyst 不允許將 networkaudiod 打包於映像檔內，可點右側按鈕由本機直接從 Signalyst 官網下載 ARM64 版本，或手動上傳官方 .deb',naaInstalled:v=>`已安裝版本：${v}`,naaRemoveAsk:'移除 networkaudiod 並關閉 HQPlayer NAA 模式？',naaQuickTo:'切換至 HQPlayer NAA',naaQuickBack:'HQPlayer NAA 運作中 · 切回 rooNAA',naaModeTitle:'HQPlayer NAA 模式',naaPathMid:'直通（由 HQPlayer 進行 DSP）',naaPathDac:'由 networkaudiod 獨佔控制',naaStates:{off:'已安裝，目前為 rooNAA 模式。',not_installed:'尚未安裝 networkaudiod。請先點「從官網下載安裝」或手動上傳官方 ARM64 .deb。',downloading:'正在從 Signalyst 官網下載最新 ARM64 版本…',starting:'正在釋放 DAC 並啟動 networkaudiod…',running:'HQPlayer NAA 運作中！請在 HQPlayer 輸出設定選擇此裝置名稱。',failed:'無法啟動 networkaudiod'},naaFiles:{archive:'這不是有效的 .deb 檔案',no_networkaudiod:'檔案中找不到 networkaudiod 執行檔',wrong_system:'這不是 ARM64（樹莓派）版本，請選擇 arm64.deb',too_large:'檔案超過 32 MB 上限',room:'記憶卡空間不足',no_package_found:'無法在 Signalyst 官網找到 arm64.deb'},
+uacTitle:'USB 音效卡輸入（UAC2）',uacOn:'將樹莓派模擬為 USB 外接音效卡',uacOnHint:'將樹莓派 USB-C 孔（需使用電源／資料分離線或獨立供電）連接電腦、手機或遊戲機，即可隨插即用接收 24-bit / 44.1–192 kHz PCM，並以非同步時鐘鎖定 DAC 晶振輸出（看影片建議搭配「最小相位」濾波器）',uacUp:'USB 輸入套用內建升頻',uacUpOn:'使用「升頻」分頁設定（支援即時 PCM 與 DSD 調變）',uacUpOff:'關閉時原汁原味直通輸出至 DAC',uacStates:{off:'',no_udc:'找不到 USB 裝置控制器（UDC）。此功能需重燒 0.6.9+ 映像檔以啟用 dwc2 OTG 模式。',ready:'已就緒（USB Audio 2.0 待機中）。將電腦、手機或遊戲機接上樹莓派 USB-C 孔即可選擇此裝置播放。',streaming:(r,ppm)=>`串流中：${(r/1000).toFixed(r%1000?1:0)} kHz / 24 bit · 非同步時鐘鎖定 ${ppm>=0?'+':''}${ppm} ppm`,failed:'無法啟用 USB 音效卡模式'},
+bakTitle:'備份與還原（設定與專輯庫）',bakHint:'重新燒錄記憶卡前可先匯出單一備份檔（包含所有設定、NAS 共用資料夾、專輯庫資料庫與升頻測速結果）；重燒完成後匯入即可一鍵恢復。',bakExport:'匯出備份檔 (.roobak)',bakImport:'匯入還原備份',bakAsk:'匯入備份檔將覆蓋目前的設定與專輯庫資料，確定要還原嗎？',bakOk:(a,r)=>`還原完成！已恢復 ${a} 張專輯與所有設定`+(r?'（網路設定已變更，建議重新開機套用）':''),bakBad:'這不是有效的 rooNAA 備份檔（.roobak）',vol:'DLNA 音量',volHint:'音量 100 才是位元完整與原生 DSD。低於 100 時，原生 DSD 會先轉成 PCM 才能調整。升頻時，音量在升頻前調整',volVariable:'由控制 App 調整',volFixed:'固定 100（由 DAC 或擴大機調整）',startVol:'開機後的 DLNA 音量',startVolHint:'0 到 100',
 spOn:'接收 Spotify Connect',spOnHint:'在 Spotify App 的裝置清單選這台。需要 Spotify Premium。rooPlayer 用 Roo Bridge 播放時優先',spProgram:'Soloist 程式',spGet:'到 Spotify 下載',spUpload:'上傳',spRemove:'移除',spKey:'API 金鑰',spKeyHint:'在 Spotify 開發者網站用自己的帳號申請。儲存後不會再顯示',spKeySave:'儲存',spKeySaved:'已儲存，要更換時再輸入',spKeyBad:'金鑰只能有英文、數字和符號',
 spNoFile:'請下載 Linux arm64 版（soloist_release_arm64.tar.gz），不用解壓縮，直接上傳',spDays:n=>n>0?`這一版大約還能用 ${n} 天，之後要上傳新版`:'這一版可能已到期，請上傳新版',spFiles:{archive:'這不是完整的 .tar.gz 檔案，請重新下載',no_soloist:'這個檔案裡沒有 Soloist',wrong_system:'這不是 arm64 版，請下載 soloist_release_arm64.tar.gz',room:'記憶卡空間不足'},
 spUp:'Spotify 升頻',spUpOn:'使用「升頻」分頁的設定',spUpOff:'關閉時不升頻。規格在「升頻」分頁選擇',spUpNone:'「升頻」分頁目前是關閉，所以現在不會升頻。請先在那裡選 PCM 或 DSD',spUpSlow:'開啟後，請先在「升頻」分頁測試速度',
@@ -563,7 +620,7 @@ spStates:{off:'',no_program:'還缺 Soloist 程式。Spotify 不允許附在 roo
 upPart:n=>`正在上傳… ${n}%`,upSave:'已傳完，正在檢查並存到記憶卡…',upRead:'瀏覽器讀不到這個檔案，請重新下載，或先複製到桌面再上傳',upCut:n=>`傳到 ${n}% 時連線中斷，請再試一次。原因可以看「裝置」分頁的「顯示紀錄」`,upLarge:n=>`檔案有 ${n} MB，超過這台裝置的上限`,controls:'播放控制',press:{previous:'上一首',play:'播放',pause:'暫停',next:'下一首',restart:'回到開頭'},controlOld:'這個版本的 rooPlayer 還不能從這裡控制',controlNoNext:'播放 App 沒有把下一首交給 rooNAA，請在 App 上換歌',controlNo:'現在沒有辦法這樣做',tabMusic:'音樂',tabSource:'音源',tabTransport:'傳輸',
 mTitle:'音樂播放',mHint:'建立專屬專輯庫（含封面牆與搜尋），或於「音樂資料夾管理」設定與瀏覽 USB 外接碟、NAS 共用資料夾。支援 FLAC、WAV、AIFF、ALAC、MP3、AAC、OGG 與原生 DSD（DSF／DFF）。',
 mAlbums:'專輯庫',mFolders:'音樂資料夾管理',mUsb:'USB 儲存裝置',mSmb:'NAS / SMB 共用',
-szSm:'小',szMd:'中',szLg:'大',albScan:'重新掃描',albScanning:n=>`正在掃描資料夾… 已讀取 ${n} 首`,albCount:(a,tr)=>`共 ${a} 張專輯 · ${tr} 首曲目`,albSearchPh:'搜尋專輯、演出者或曲名…',albFolders:'管理匯入資料夾',albFolderHint:'請至「音樂資料夾管理」瀏覽 USB 或 NAS 資料夾並按「＋ 匯入專輯庫」，即可自動掃描所有子資料夾。',albEmpty:'尚未匯入任何音樂資料夾。請先至「音樂資料夾管理」匯入資料夾。',albNoMatch:'找不到符合搜尋條件的專輯',albBack:'← 返回專輯牆',albPlay:'▶ 播放整張專輯',mImportFolder:'＋ 匯入專輯庫',mImported:'已加入專輯庫並開始掃描',albTracks:n=>`${n} 首`,albPrev:'‹ 上一頁',albNext:'下一頁 ›',albPageInfo:(p,tot)=>`第 ${p} / ${tot} 頁`,
+szSm:'小',szMd:'中',szLg:'大',albScan:'重新掃描',albScanning:n=>`正在掃描資料夾… 已讀取 ${n} 首`,albCount:(a,tr)=>`共 ${a} 張專輯 · ${tr} 首曲目`,albSearchPh:'搜尋專輯、演出者或曲名…',albFolders:'管理匯入資料夾',albFolderHint:'請至「音樂資料夾管理」瀏覽 USB 或 NAS 資料夾並按「＋ 匯入專輯庫」，即可自動掃描所有子資料夾。',albEmpty:'尚未匯入任何音樂資料夾。請先至「音樂資料夾管理」匯入資料夾。',albNoMatch:'找不到符合搜尋條件的專輯',albBack:'← 返回專輯牆',albPlay:'▶ 播放整張專輯',albFav:'♥ 我的最愛',albFavAdd:'♡ 加入最愛',albFavAdded:'♥ 已加入最愛',albFavEmpty:'尚未加入任何最愛專輯。點擊專輯封面右上角的愛心即可收藏。',sortTitleAsc:'排序：專輯名稱 A → Z',sortTitleDesc:'排序：專輯名稱 Z → A',sortAddedDesc:'排序：加入時間（新 → 舊）',sortAddedAsc:'排序：加入時間（舊 → 新）',sortArtistAsc:'排序：演出者 A → Z',sortArtistDesc:'排序：演出者 Z → A',sortFavFirst:'排序：最愛優先',sortTracksDesc:'排序：曲目數（多 → 少）',sortFormat:'排序：音訊格式',mImportFolder:'＋ 匯入專輯庫',mImported:'已加入專輯庫並開始掃描',albTracks:n=>`${n} 首`,albPrev:'‹ 上一頁',albNext:'下一頁 ›',albPageInfo:(p,tot)=>`第 ${p} / ${tot} 頁`,
 mUsbEmpty:'尚未偵測到 USB 隨身碟或外接硬碟。插入樹莓派 USB 孔後會自動以唯讀模式掛載。',mBrowse:'瀏覽',mEject:'安全退出',mMounted:'已掛載',mNotMounted:'未掛載',
 mSmbEmpty:'尚未設定 NAS 網路共用資料夾。',mSmbAdd:'新增 NAS 共用資料夾',mSmbScan:'掃描區網主機',mSmbScanning:'正在掃描區網內支援 SMB 的主機…',mSmbNoHosts:'找不到開啟 SMB（445 埠）的主機',mSmbListShares:'列出共用資料夾',mSmbListing:'正在讀取共用資料夾清單…',mSmbNoShares:'該主機沒有可用的共用資料夾（或帳密權限不足）',mSmbNeedHost:'請先輸入或選擇主機 IP',mSmbName:'顯示名稱',mSmbHost:'主機 IP 或名稱',mSmbShare:'共用資料夾名稱',mSmbVer:'SMB 版本',mSmbAuto:'自動協商',mSmbUser:'帳號（訪客可留空）',mSmbPass:'密碼',mSmbConnect:'儲存並連線',mSmbConnBtn:'連線',mSmbDiscBtn:'中斷',mSmbDelAsk:'移除這個 NAS 共用設定？',
 mBrHint:'從這台電腦或手機選擇一個音樂資料夾，由瀏覽器依序串流至 rooNAA 播放（播放期間請保持此分頁開啟）。註：瀏覽器跳出「上傳檔案」提示僅為本機讀取授權，實際會逐首邊傳邊播，不會一次上傳全部檔案。',mBrPick:'選擇資料夾',mBrReading:n=>`正在讀取 ${n} 個音訊檔的 Disc / Track 標籤…`,mBrReady:(f,n)=>`資料夾「${f}」共 ${n} 首（已依 Disc / Track 排序）`,mBrSending:(i,n,name)=>`正在傳送第 ${i}/${n} 首：${name}`,mBrEmpty:'所選資料夾內沒有支援的音訊檔案',
@@ -591,8 +648,12 @@ pcm:'PCM',native:'原生 DSD',dop:'DoP',none:'不支援',bits:n=>`最高 ${n} bi
 licenses:'開放原始碼授權',volumeOf:n=>`音量 ${n}`,muted:'靜音',asPcm:'DSD 轉 PCM',position:'位置',
 dlnaErr:{busy:'rooPlayer 正在播放，所以沒有接受 DLNA 播放',source:'無法從來源讀取檔案',format:'不支援這個檔案格式',channels:'只支援單聲道與立體聲',rate:'DAC 不支援這個取樣率',no_device:'沒有找到 DAC',device_lost:'DAC 已中斷連線',device_error:'無法開啟 DAC'},
 saved:'已儲存',failed:'沒有儲存：',confirm:{fixed:'改成固定 100？DLNA 會以最大輸出播放。請先把 DAC 或擴大機的音量轉小。',restart:'重新啟動？播放會中斷。',poweroff:'關機？要再開機需重新插電。',defaults:'恢復預設值？網路設定會保留。',original:'恢復成記憶卡映像檔原本的版本？'},restarting:'正在重新啟動…',off:'正在關機，燈號停止後即可拔電',err:{address:'IP 位址不正確',gateway:'路由器位址不正確',prefix:'子網路長度不正確'}},
-en:{lang:'中文',dac:'DAC',device:'DAC in use',first:'Automatic (first USB DAC)',dsd:'DSD transfer',dsdAuto:'Native, DoP where not possible',dsdDop:'DoP only',dsdOff:'Do not accept DSD',mute:'Silence after a rate change',muteHint:'Longer if the start is cut off',usbBuffer:'USB buffer',usbPeriod:'USB write length',
-dlna:'Accept DLNA playback',dlnaHint:'Apps and other players can play to this device. rooPlayer has priority: DLNA does not interrupt it',vol:'DLNA volume',volHint:'Only 100 is bit-perfect and native DSD. Below that, native DSD is converted to PCM. With upsampling, the volume is applied before it',volVariable:'Set by the control app',volFixed:'Always 100 (set at the DAC or amplifier)',startVol:'DLNA volume after power-on',startVolHint:'0 to 100',
+en:{lang:'中文',dac:'DAC',device:'DAC in use',first:'Automatic (first USB DAC)',dsd:'DSD transfer',dsdAuto:'Native, DoP where not possible',dsdDop:'DoP only',dsdOff:'Do not accept DSD',mute:'Silence after a rate change',muteHint:'Longer if the start is cut off',usbBuffer:'USB buffer',usbPeriod:'USB write length',dummyDac:'Virtual sound card (test only)',dummyDacHint:'Loads Linux snd-dummy so rooNAA and HQPlayer can detect a virtual device without a USB DAC; keep off for normal listening (requires reflashing 0.6.9+ image)',
+dlna:'Accept DLNA playback',dlnaHint:'Apps and other players can play to this device. rooPlayer has priority: DLNA does not interrupt it',
+naaOn:'Enable HQPlayer NAA receiver (coexisting)',naaOnHint:'Runs in the background alongside rooNAA with no manual switching; bypasses all rooNAA processing straight to the USB DAC (pause other sources first)',naaProgram:'networkaudiod binary',naaDownload:'Download from Signalyst',
+roonOn:'Enable Roon Bridge receiver (coexisting)',roonOnHint:'Runs in the background alongside rooNAA with no manual switching; bypasses all rooNAA processing for bit-perfect RAAT output to the USB DAC',roonProgram:'Roon Bridge binary',roonUpload:'Upload .tar.bz2',roonNoFile:'Not installed. Download official ARM64 RoonBridge_linuxarmv8.tar.bz2 from Roon Labs, or upload it manually',roonInstalled:v=>`Installed: ${v}`,roonRemoveAsk:'Remove installed Roon Bridge and disable this receiver?',roonStates:{off:'Off',not_installed:'Roon Bridge not installed',downloading:'Downloading Roon Bridge from Roon Labs…',starting:'Starting Roon Bridge…',running:'Running · coexisting with rooNAA',failed:'Could not start Roon Bridge'},roonFiles:{too_large:'File too large',not_bz2:'Not a valid .tar.bz2 archive',archive:'Incomplete archive',no_roonbridge:'RoonBridge binary not found in archive',wrong_arch:'Not an ARM64 build; choose linuxarmv8.tar.bz2',busy:'Download already in progress',room:'Not enough space on card'},naaUpload:'Upload .deb',naaNoFile:'Not installed. Signalyst does not allow bundling networkaudiod in images; click Download to fetch the official ARM64 package directly from Signalyst, or upload a .deb file',naaInstalled:v=>`Installed version: ${v}`,naaRemoveAsk:'Remove networkaudiod and disable HQPlayer NAA mode?',naaQuickTo:'Switch to HQPlayer NAA',naaQuickBack:'HQPlayer NAA Active · Back to rooNAA',naaModeTitle:'HQPlayer NAA Mode',naaPathMid:'Bypass (DSP handled by HQPlayer)',naaPathDac:'Exclusively owned by networkaudiod',naaStates:{off:'Installed. Currently in rooNAA mode.',not_installed:'networkaudiod is not installed yet. Click “Download from Signalyst” or upload an official ARM64 .deb.',downloading:'Downloading latest ARM64 package from Signalyst…',starting:'Releasing DAC and starting networkaudiod…',running:'HQPlayer NAA is running! Select this device in HQPlayer output settings.',failed:'Failed to start networkaudiod'},naaFiles:{archive:'Not a valid .deb archive',no_networkaudiod:'networkaudiod binary not found in package',wrong_system:'Not an ARM64 (Raspberry Pi) package — choose arm64.deb',too_large:'File exceeds 32 MB limit',room:'Not enough space on the card',no_package_found:'Could not find arm64.deb on Signalyst'},
+uacTitle:'USB Audio Input (UAC2)',uacOn:'Turn Raspberry Pi into a USB sound card',uacOnHint:'Connect the Pi USB-C port (with a power/data splitter or separate power) to any PC, phone, or game console for plug-and-play 24-bit / 44.1–192 kHz PCM input with hardware async clock lock to your DAC (use a minimum-phase filter for video lip-sync)',uacUp:'Upsample USB Audio Input',uacUpOn:'Uses the Upsampling tab settings (PCM or DSD modulation)',uacUpOff:'Bit-perfect passthrough to DAC when off',uacStates:{off:'',no_udc:'No USB Device Controller (UDC) found. Reflash the 0.6.9+ image to enable dwc2 peripheral mode.',ready:'Ready (UAC2 Audio standby). Connect a PC, phone, or console to the Pi USB-C port and select this device.',streaming:(r,ppm)=>`Streaming: ${(r/1000).toFixed(r%1000?1:0)} kHz / 24 bit · Async clock lock ${ppm>=0?'+':''}${ppm} ppm`,failed:'Failed to start USB Audio mode'},
+bakTitle:'Backup & Restore (Settings & Album Library)',bakHint:'Export a single backup file before reflashing the SD card (includes all settings, NAS shares, Album Library index, and speed benchmark); import after reflashing to restore everything in one click.',bakExport:'Export Backup (.roobak)',bakImport:'Import Backup',bakAsk:'Restoring a backup will overwrite current settings and the Album Library. Continue?',bakOk:(a,r)=>`Restored! Recovered ${a} albums and all settings`+(r?' (network changed — reboot recommended)':''),bakBad:'Not a valid rooNAA backup file (.roobak)',vol:'DLNA volume',volHint:'Only 100 is bit-perfect and native DSD. Below that, native DSD is converted to PCM. With upsampling, the volume is applied before it',volVariable:'Set by the control app',volFixed:'Always 100 (set at the DAC or amplifier)',startVol:'DLNA volume after power-on',startVolHint:'0 to 100',
 spOn:'Accept Spotify Connect',spOnHint:'Choose this device in the device list of the Spotify app. Needs Spotify Premium. rooPlayer has priority while it plays through Roo Bridge',spProgram:'Soloist program',spGet:'Download from Spotify',spUpload:'Upload',spRemove:'Remove',spKey:'API key',spKeyHint:'Get it on Spotify’s developer site with your own account. It is not shown again once it is saved',spKeySave:'Save',spKeySaved:'Saved. Enter one to change it',spKeyBad:'The key can only have letters, digits and symbols',
 spNoFile:'Download the Linux arm64 version (soloist_release_arm64.tar.gz) and upload it as it is',spDays:n=>n>0?`This version works for about ${n} more days. Then a new one is needed`:'This version may have expired. Upload a new one',spFiles:{archive:'This is not a complete .tar.gz file. Download it again',no_soloist:'Soloist is not in this file',wrong_system:'This is not the arm64 version. Download soloist_release_arm64.tar.gz',room:'Not enough space on the card'},
 spUp:'Upsample Spotify',spUpOn:'With the settings of the Upsampling tab',spUpOff:'No upsampling while this is off. The Upsampling tab sets the rate',spUpNone:'Upsampling is off in its tab, so nothing is upsampled now. Choose PCM or DSD there first',spUpSlow:'Test the speed on the Upsampling tab first',
@@ -602,7 +663,7 @@ spStates:{off:'',no_program:'The Soloist program is missing. Spotify does not al
 upPart:n=>`Uploading… ${n}%`,upSave:'Sent. Checking it and saving it to the card…',upRead:'The browser cannot read this file. Download it again, or copy it to the desktop first',upCut:n=>`The connection broke off at ${n}%. Try again. “Show log” on the Device tab may tell the reason`,upLarge:n=>`The file has ${n} MB, which is more than this device takes`,controls:'Playback',press:{previous:'Previous',play:'Play',pause:'Pause',next:'Next',restart:'Back to the start'},controlOld:'This version of rooPlayer cannot be controlled from here yet',controlNoNext:'The app did not hand over a next song. Change songs in the app',controlNo:'This is not possible now',tabMusic:'Music',tabSource:'Sources',tabTransport:'Transport',
 mTitle:'Music Playback',mHint:'Build a standalone Album Library with cover wall & search, or manage USB drives and NAS SMB shares in Music Folders. Supports FLAC, WAV, AIFF, ALAC, MP3, AAC, OGG, DSF, and DFF.',
 mAlbums:'Albums',mFolders:'Music Folders',mUsb:'USB Drive',mSmb:'NAS / SMB Share',
-szSm:'S',szMd:'M',szLg:'L',albScan:'Rescan',albScanning:n=>`Scanning folders… ${n} tracks read`,albCount:(a,tr)=>`${a} albums · ${tr} tracks`,albSearchPh:'Search albums, artists or tracks…',albFolders:'Imported folders',albFolderHint:'Open “Music Folders”, browse a USB or NAS folder, and click “+ Import to Library” to scan all subfolders.',albEmpty:'No folders imported yet. Import a folder from “Music Folders”.',albNoMatch:'No matching albums found',albBack:'← Back to albums',albPlay:'▶ Play album',mImportFolder:'+ Import to Library',mImported:'Added to library and scanning…',albTracks:n=>`${n} tracks`,albPrev:'‹ Prev',albNext:'Next ›',albPageInfo:(p,tot)=>`Page ${p} / ${tot}`,
+szSm:'S',szMd:'M',szLg:'L',albScan:'Rescan',albScanning:n=>`Scanning folders… ${n} tracks read`,albCount:(a,tr)=>`${a} albums · ${tr} tracks`,albSearchPh:'Search albums, artists or tracks…',albFolders:'Imported folders',albFolderHint:'Open “Music Folders”, browse a USB or NAS folder, and click “+ Import to Library” to scan all subfolders.',albEmpty:'No folders imported yet. Import a folder from “Music Folders”.',albNoMatch:'No matching albums found',albBack:'← Back to albums',albPlay:'▶ Play album',albFav:'♥ Favorites',albFavAdd:'♡ Favorite',albFavAdded:'♥ Favorited',albFavEmpty:'No favorite albums yet. Click the heart icon on any album cover to add it.',sortTitleAsc:'Sort: Title A → Z',sortTitleDesc:'Sort: Title Z → A',sortAddedDesc:'Sort: Date added (newest)',sortAddedAsc:'Sort: Date added (oldest)',sortArtistAsc:'Sort: Artist A → Z',sortArtistDesc:'Sort: Artist Z → A',sortFavFirst:'Sort: Favorites first',sortTracksDesc:'Sort: Tracks (most first)',sortFormat:'Sort: Format',mImportFolder:'+ Import to Library',mImported:'Added to library and scanning…',albTracks:n=>`${n} tracks`,albPrev:'‹ Prev',albNext:'Next ›',albPageInfo:(p,tot)=>`Page ${p} / ${tot}`,
 mUsbEmpty:'No USB drive detected. Plug a USB drive into the Raspberry Pi to auto-mount read-only.',mBrowse:'Browse',mEject:'Safely eject',mMounted:'Mounted',mNotMounted:'Not mounted',
 mSmbEmpty:'No NAS SMB shares configured yet.',mSmbAdd:'Add NAS SMB share',mSmbScan:'Scan LAN hosts',mSmbScanning:'Scanning LAN for SMB hosts…',mSmbNoHosts:'No SMB (port 445) hosts found on the LAN',mSmbListShares:'List shared folders',mSmbListing:'Listing shared folders…',mSmbNoShares:'No shared folders found (or check username/password)',mSmbNeedHost:'Enter or pick a host IP first',mSmbName:'Display name',mSmbHost:'Host IP or name',mSmbShare:'Share name',mSmbVer:'SMB version',mSmbAuto:'Auto',mSmbUser:'Username (blank for guest)',mSmbPass:'Password',mSmbConnect:'Save & Connect',mSmbConnBtn:'Connect',mSmbDiscBtn:'Disconnect',mSmbDelAsk:'Remove this NAS share?',
 mBrHint:'Pick a music folder on this computer or phone to stream sequentially to rooNAA (keep this browser tab open while playing). Note: the browser’s “Upload files” prompt only grants local read access—tracks are streamed one by one, not uploaded all at once.',mBrPick:'Choose folder',mBrReading:n=>`Reading Disc / Track tags for ${n} audio files…`,mBrReady:(f,n)=>`Folder “${f}” — ${n} tracks (sorted by Disc / Track)`,mBrSending:(i,n,name)=>`Streaming track ${i}/${n}: ${name}`,mBrEmpty:'No supported audio files found in the selected folder',
@@ -675,6 +736,7 @@ function fields(){if(!S)return;$$('[data-s]').forEach(e=>{if(dirty.has(e)||e===d
   $('#cycleMeta').textContent=t('cycleMeta')(curUs,fStr,Math.round(705600*8*curUs/1e6));
   $$('[data-dlna]').forEach(e=>e.hidden=!S.dlna.enabled);if(S.dlna.volume==='fixed')$('#startVolume').hidden=true;
   $('#sp').hidden=!S.spotify.enabled;$('#spStart').hidden=S.spotify.volume==='fixed';
+  $('#uac').hidden=!S.uac2?.enabled;
   $$('[data-screen]').forEach(e=>e.hidden=!S.screen.enabled);
   $$('[data-up]').forEach(e=>e.hidden=!e.dataset.up.split(' ').includes(S.upsampling.mode));
   $('#bufferMax').hidden=!S.transport.buffer_auto;netShown()}
@@ -695,6 +757,9 @@ $('#saveNet').onclick=async()=>{const n={};$$('[data-s^="network."]').forEach(e=
 $$('[data-a]').forEach(b=>b.onclick=async()=>{const a=b.dataset.a;if(!await ask(t('confirm')[a]))return;try{const r=await post(a);if(!r.ok)return say(r.error);if(a==='defaults'){S=r.settings;fields();say(t('saved'))}else say(t(a==='poweroff'?'off':'restarting'),true)}catch(e){say(t('offline'))}});
 $('#update').onclick=()=>$('#file').click();
 $('#file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const r=await send('update',f);say(r.ok?t('restarting'):t('updErr')[r.error]||r.error,r.ok,10000)};
+$('#bakExport').onclick=()=>{location.href='/api/backup/export'};
+$('#bakImport').onclick=()=>$('#bakFile').click();
+$('#bakFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(!await ask(t('bakAsk')))return;const r=await send('backup/import',f);if(r.ok){S=r.settings;fields();if(typeof loadAlbums==='function')loadAlbums();say(t('bakOk')(r.albums||0,!!r.restart),false,8000);setTimeout(tick,300)}else say(r.error==='invalid_backup'?t('bakBad'):t('failed')+r.error,false,10000)};
 const updDo=async p=>{try{const r=await post('update/'+p);if(!r.ok)say(t('updErr')[r.error]||r.error,false,10000);else $('#updCheck').disabled=$('#updInstall').disabled=true}catch(e){say(t('offline'))}};
 $('#updCheck').onclick=()=>updDo('check');
 $('#updInstall').onclick=async()=>{if(await ask(t('updAsk')(last.update.available)))updDo('install')};
@@ -713,6 +778,40 @@ $('#spKeySave').onclick=async()=>{const k=$('#spKey');if(k.value.trim()&&await s
 $('#spKey').onkeydown=e=>{if(e.key==='Enter')$('#spKeySave').click()};
 $('#spKeyRemove').onclick=async()=>{if(await ask(t('spKeyAsk')))spDo('key',JSON.stringify({key:''}))};
 $('#spForget').onclick=async()=>{if(await ask(t('spForgetAsk')))spDo('forget')};
+const naaSaid=r=>{say(r.ok?t('saved'):t('failed')+(t('naaFiles')[/enough room/.test(r.error)?'room':r.error]||r.error),false,r.ok?0:10000);return r.ok};
+$('#naaDownload').onclick=async()=>{try{const r=await post('naa/download');if(!r.ok)naaSaid(r);else{say(t('naaStates').downloading,true);setTimeout(tick,300)}}catch(e){say(t('offline'))}};
+$('#naaUpload').onclick=()=>$('#naaFile').click();
+$('#naaFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;naaSaid(await send('naa/program',f));setTimeout(tick,300)};
+$('#naaRemove').onclick=async()=>{if(await ask(t('naaRemoveAsk'))){try{naaSaid(await post('naa/remove'));setTimeout(tick,300)}catch(e){say(t('offline'))}}};
+$('#naaQuickBtn').onclick=()=>{if(!S)return;save({hqp_naa:{enabled:!S.hqp_naa?.enabled}})};
+function showNaa(d){const n=d.hqp_naa;if(!n)return;
+  const qb=$('#naaQuickBtn');if(qb)qb.hidden=true;
+  const st=$('#naaState'),x=n.state||'off';
+  st.textContent=(t('naaStates')[x]||x)+(n.detail?` (${t('naaFiles')[n.detail]||n.detail})`:'');
+  st.className=x==='failed'?'bad':x==='running'?'ok':'dim';
+  $('#naaBar').hidden=!n.downloading;$('#naaBar i').style.width=(n.progress||0)*100+'%';
+  $('#naaInfo').textContent=n.installed?t('naaInstalled')(n.version||'OK'):t('naaNoFile');
+  $('#naaDownload').disabled=!!n.downloading;$('#naaUpload').disabled=!!n.downloading;$('#naaRemove').hidden=!n.installed;
+}
+const roonSaid=r=>{say(r.ok?t('saved'):t('failed')+(t('roonFiles')[/enough room/.test(r.error)?'room':r.error]||r.error),false,r.ok?0:10000);return r.ok};
+$('#roonDownload').onclick=async()=>{try{const r=await post('roon/download');if(!r.ok)roonSaid(r);else{say(t('roonStates').downloading,true);setTimeout(tick,300)}}catch(e){say(t('offline'))}};
+$('#roonUpload').onclick=()=>$('#roonFile').click();
+$('#roonFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;roonSaid(await send('roon/program',f));setTimeout(tick,300)};
+$('#roonRemove').onclick=async()=>{if(await ask(t('roonRemoveAsk'))){try{roonSaid(await post('roon/remove'));setTimeout(tick,300)}catch(e){say(t('offline'))}}};
+function showRoon(d){const r=d.roon_bridge;if(!r)return;
+  const st=$('#roonState'),x=r.state||'off';
+  st.textContent=(t('roonStates')[x]||x)+(r.detail?` (${t('roonFiles')[r.detail]||r.detail})`:'');
+  st.className=x==='failed'?'bad':x==='running'?'ok':'dim';
+  $('#roonBar').hidden=!r.downloading;$('#roonBar i').style.width=(r.progress||0)*100+'%';
+  $('#roonInfo').textContent=r.installed?t('roonInstalled')(r.version||'OK'):t('roonNoFile');
+  $('#roonDownload').disabled=!!r.downloading;$('#roonUpload').disabled=!!r.downloading;$('#roonRemove').hidden=!r.installed;
+}
+function showUac2(d){const u=d.uac2,c=d.settings.uac2;if(!u||!c)return;
+  const st=$('#uacState'),x=u.state||'off';
+  st.textContent=(x==='streaming'?t('uacStates').streaming(u.rate||0,u.ppm||0):t('uacStates')[x]||x)+(u.detail&&x==='failed'?` (${u.detail})`:'');
+  st.className=(x==='no_udc'||x==='failed')?'bad':(x==='streaming'||x==='ready')?'ok':'dim';
+  $('#uacUpNote').textContent=t(!c.upsampling?'uacUpOff':d.settings.upsampling.mode==='off'?'spUpNone':d.speeds?'uacUpOn':'spUpSlow');
+}
 function showSpotify(d){const p=d.spotify,c=d.settings.spotify,x=p.state,bad=['expired','too_old','failed'].includes(x);
   const st=$('#spState');st.textContent=p.detail==='clock'?t('spClock'):t('spStates')[x]+(p.hidden&&x==='waiting'?' '+t('spHidden'):'')+(['low','normal','high','very_high'].includes(p.tier)?' '+t('spLossy'):'')+(x==='failed'&&p.detail?` (${p.detail})`:'');st.className=bad?'bad':x==='ready'||x==='waiting'?'ok':'dim';
   $('#spInfo').textContent=p.program?[p.version,p.days_left==null?'':t('spDays')(p.days_left)].filter(Boolean).join(' · '):t('spNoFile');$('#spRemove').hidden=!p.program;
@@ -786,13 +885,15 @@ function hue(img){let a=0,b=0;const n=16,c=document.createElement('canvas');c.wi
 const tint=(h,c)=>{$('#panel').style.setProperty('--h',h.toFixed(0));$('#panel').style.setProperty('--c',c.toFixed(2))};
 $('#cover img').onload=e=>{e.target.hidden=false;try{hue(e.target)}catch(x){tint(290,1)}};$('#cover img').onerror=e=>{e.target.hidden=true;tint(290,1)};
 // Where the audio comes from, what happens to it here, and what the DAC gets
-function showPath(d){const s=d.stream,p=d.playing,n=d.dlna,loc=d.local,up=s&&s.upsampling,set=d.settings,mine=s&&s.rooplayer,dlna=s&&s.origin==='dlna',sp=s&&s.origin==='spotify',isLoc=s&&s.origin==='local',list=x=>x.filter(Boolean).join(' · ');
+function showPath(d){
+  const s=d.stream,p=d.playing,n=d.dlna,loc=d.local,up=s&&s.upsampling,set=d.settings,mine=s&&s.rooplayer,dlna=s&&s.origin==='dlna',sp=s&&s.origin==='spotify',isLoc=s&&s.origin==='local',isUac=s&&s.origin==='uac2',list=x=>x.filter(Boolean).join(' · ');
   const kind=x=>x?'DSD':'PCM',lossless=/^(flac|alac|pcm|lpcm)$/i.test(isLoc?loc?.codec||'':n.codec);
-  const source=!s?['–',t('source'),list(['Roo Bridge',t('tabMusic'),set.dlna.enabled&&'DLNA',set.spotify.enabled&&'Spotify Connect'])]:
+  const source=!s?['–',t('source'),list(['Roo Bridge',t('tabMusic'),set.uac2?.enabled&&'USB Audio',set.dlna.enabled&&'DLNA',set.spotify.enabled&&'Spotify Connect',set.hqp_naa?.enabled&&'HQPlayer NAA',set.roon_bridge?.enabled&&'Roon Bridge'])]:
+    isUac?['PCM','USB Audio Input',list([`PCM ${khz(s.rate)} / 24 bit`,d.uac2&&`Async ${d.uac2.ppm>=0?'+':''}${d.uac2.ppm} ppm`])]:
     isLoc?[kind(loc.source_dsd),t('mSrcLabel')[loc.source]||t('tabMusic'),list([loc.source_dsd?dsdName(loc.source_rate):`${(loc.codec||'').toUpperCase()} ${khz(s.rate)}${lossless?` / ${s.bits} bit`:''}`,loc.source_dsd&&!s.dsd&&t('asPcm')])]:
     dlna?[kind(n.source_dsd),mine?'rooPlayer · DLNA':'DLNA',list([n.source_dsd?dsdName(n.source_rate):`${(n.codec||'').toUpperCase()} ${khz(s.rate)}${lossless?` / ${s.bits} bit`:''}`,n.source_dsd&&!s.dsd&&t('asPcm')])]:
     [kind(s.dsd),sp?'Spotify Connect':d.sender?d.sender.name:'Roo Bridge',sp?list([(t('spTiers')[d.spotify.tier]||t('spNoTier'))+(d.spotify.tier==='lossless'&&d.spotify.bits?` ${d.spotify.bits} bit`:''),khz(s.rate)]):d.now&&d.now.format||(s.dsd?dsdName(s.rate):`PCM ${khz(s.rate)} / ${s.bits} bit`)];
-  const u=set.upsampling,wanted=u.mode!=='off'&&(!sp||set.spotify.upsampling),how=(filter,mod)=>[t('filters')[filter],mod&&t(mod)];
+  const u=set.upsampling,wanted=u.mode!=='off'&&(!sp||set.spotify.upsampling)&&(!isUac||set.uac2?.upsampling),how=(filter,mod)=>[t('filters')[filter],mod&&t(mod)];
   const middle=up?[kind(up.dsd),t('upTo')(up.dsd?dsdName(up.rate):'PCM '+khz(up.rate)),up.too_slow?t('upSlow'):list(how(up.filter,up.modulator)),up.too_slow]:
     s||!wanted?['–',t('up'),t(mine&&u.mode!=='off'?'upPlayer':wanted?'upUntouched':'upOff')]:[kind(u.mode==='dsd'),t('up'),list([u.mode==='dsd'?'DSD'+u.dsd:'PCM '+(44.1*u.pcm)+' / '+48*u.pcm+' kHz',...how(u.filter,u.mode==='dsd'&&u.modulator)])];
   const volume=dlna?n.mute?t('muted'):n.volume<100&&t('volumeOf')(n.volume):sp?t('volumeOf')(set.spotify.volume==='fixed'?100:d.spotify.volume??0):s&&d.gain<65536&&!s.dsd&&t('volume')(Math.round((d.gain?20*Math.log10(d.gain/65536):-99)*2)/2);
@@ -837,7 +938,7 @@ function show(d){last=d;$('#title').textContent=d.settings.name;$('#sub').textCo
   if(sel.dataset.key!==key){sel.dataset.key=key;sel.replaceChildren(...opts.map(([v,n])=>{const o=el('option',n);o.value=v;return o}))}
   $('#mtuHint').textContent=t('mtuHint')(d.max_mtu);$('[data-s="transport.mtu"]').max=d.max_mtu;
   $('#noScreen').hidden=!!d.screen;$('#screenSize').textContent=d.screen?d.screen.join(' × '):'';
-  S=d.settings;fields();showBuffer(d);showTxHealth(d);showSpeeds(d);showSpotify(d);showNetwork(d);showUpdate(d);showMusic(d)}
+  S=d.settings;fields();showBuffer(d);showTxHealth(d);showSpeeds(d);showSpotify(d);showNaa(d);showRoon(d);showUac2(d);showNetwork(d);showUpdate(d);showMusic(d)}
 function showTxHealth(d){
   const box=$('#txHealth'),s=d.stream,i=d.intervals;
   $('#singlePktHint').textContent=d.wifi_active?t('singlePktWifi'):t('singlePktHint');
@@ -920,7 +1021,42 @@ $('#calBtn').onclick=async()=>{
 };
 // --- Folder Music Playback & Standalone Album Library ---
 let mSrc='albums',mCur=null,mBrowseData=null;
-let albSize='md',albQuery='',albLastCount=-1,albWasScanning=false,albOpenId=null,albSearchTimer=null,albAll=[],albPage=1;
+let albSize='md',albQuery='',albLastCount=-1,albWasScanning=false,albOpenId=null,albSearchTimer=null,albAll=[],albPage=1,albFavOnly=false,albSort='title_asc';
+try{const so=localStorage.getItem('albSort');if(['title_asc','title_desc','added_desc','added_asc','artist_asc','artist_desc','fav_first','tracks_desc','format'].includes(so))albSort=so}catch(e){}
+$('#albSort').value=albSort;
+$('#albSort').onchange=e=>{albSort=e.target.value;albPage=1;try{localStorage.setItem('albSort',albSort)}catch(x){}renderAlbumPage(false)};
+const cmpStr=(a,b)=>(a||'').localeCompare(b||'',undefined,{numeric:true,sensitivity:'base'});
+const sortAlbums=arr=>[...arr].sort((a,b)=>{
+  if(albSort==='title_desc')return cmpStr(b.title,a.title);
+  if(albSort==='added_desc')return (b.added_at||0)-(a.added_at||0)||cmpStr(a.title,b.title);
+  if(albSort==='added_asc')return (a.added_at||0)-(b.added_at||0)||cmpStr(a.title,b.title);
+  if(albSort==='artist_asc')return cmpStr(a.artist,b.artist)||cmpStr(a.title,b.title);
+  if(albSort==='artist_desc')return cmpStr(b.artist,a.artist)||cmpStr(a.title,b.title);
+  if(albSort==='fav_first'){const fa=isAlbFav(a.id)?0:1,fb=isAlbFav(b.id)?0:1;return fa-fb||cmpStr(a.title,b.title)}
+  if(albSort==='tracks_desc')return (b.track_count||0)-(a.track_count||0)||cmpStr(a.title,b.title);
+  if(albSort==='format'){const d=x=>/dsd|dsf|dff/i.test(x.format||'')?0:1;return d(a)-d(b)||cmpStr(a.format,b.format)||cmpStr(a.title,b.title)}
+  return cmpStr(a.title,b.title);
+});
+const isAlbFav=id=>!!(S&&Array.isArray(S.favorite_albums)&&S.favorite_albums.includes(id));
+function updateDetailFavBtn(id){
+  const b=$('#albDetailFavBtn');if(!b)return;
+  const on=isAlbFav(id);b.textContent=t(on?'albFavAdded':'albFavAdd');b.className=on?'main':'';
+}
+async function toggleAlbFav(id){
+  try{
+    const r=await post('local/favorite',JSON.stringify({id}));
+    if(!r.ok)return say(t('failed')+r.error);
+    if(S)S.favorite_albums=r.favorites||[];
+    if(albOpenId===id)updateDetailFavBtn(id);
+    renderAlbumPage(false);
+  }catch(e){say(t('offline'))}
+}
+$('#albFavFilter').onclick=()=>{
+  albFavOnly=!albFavOnly;albPage=1;
+  $('#albFavFilter').classList.toggle('active',albFavOnly);
+  if(albOpenId){albOpenId=null;$('#albDetail').hidden=true;$('#albWallWrap').hidden=false}
+  renderAlbumPage(false);
+};
 const ALB_PER_PAGE=36;
 try{const s=localStorage.getItem('albSize');if(['sm','md','lg'].includes(s))albSize=s}catch(e){}
 function applyAlbSize(){
@@ -932,11 +1068,11 @@ applyAlbSize();
 $$('#mSrcTabs button').forEach(b=>b.onclick=()=>{mSrc=b.dataset.msrc;$$('#mSrcTabs button').forEach(x=>x.setAttribute('aria-selected',x===b));['albums','folders'].forEach(k=>$('#mPane-'+k).hidden=k!==mSrc);if(mSrc==='albums'){$('#mBrowserSec').hidden=true;loadAlbums()}else if(mCur){$('#mBrowserSec').hidden=false}});
 const DISC_SVG='<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22"/><circle cx="24" cy="24" r="14"/><circle cx="24" cy="24" r="5"/></svg>';
 function renderAlbumPage(scrollTop){
-  const list=albAll;
+  const list=sortAlbums(albFavOnly?albAll.filter(a=>isAlbFav(a.id)):albAll);
   const scanning=!!last?.local?.library?.scanning;
   const hasFolders=!!(last?.local?.library?.folders?.length);
   $('#albEmpty').hidden=!!list.length||scanning;
-  $('#albEmpty').textContent=albQuery?t('albNoMatch'):hasFolders?t('mEmptyDir'):t('albEmpty');
+  $('#albEmpty').textContent=albFavOnly&&!albQuery?t('albFavEmpty'):albQuery?t('albNoMatch'):hasFolders?t('mEmptyDir'):t('albEmpty');
   const totalPages=Math.max(1,Math.ceil(list.length/ALB_PER_PAGE));
   if(albPage>totalPages)albPage=totalPages;
   if(albPage<1)albPage=1;
@@ -948,6 +1084,10 @@ function renderAlbumPage(scrollTop){
     const img=el('img');img.loading='lazy';img.alt=a.title;img.src='/api/local/album-cover/'+encodeURIComponent(a.id);
     img.onerror=()=>img.hidden=true;
     art.prepend(img);
+    const fav=isAlbFav(a.id);
+    const fb=el('button',fav?'♥':'♡','alb-fav-btn'+(fav?' on':''));fb.type='button';fb.title=t(fav?'albFavAdded':'albFavAdd');
+    fb.onclick=e=>{e.stopPropagation();toggleAlbFav(a.id)};
+    art.append(fb);
     const sub=a.artist||t('albTracks')(a.track_count);
     card.append(art,el('div',a.title,'alb-title'),el('div',sub,'alb-artist'));
     card.onclick=()=>openAlbumDetail(a.id);
@@ -994,6 +1134,8 @@ async function openAlbumDetail(id){
     $('#albDetailMeta').textContent=[a.artist,t('albTracks')(a.tracks.length),a.format].filter(Boolean).join(' · ');
     const img=$('#albDetailArt img');img.hidden=false;img.src='/api/local/album-cover/'+encodeURIComponent(a.id);img.onerror=()=>img.hidden=true;
     $('#albPlayBtn').onclick=()=>playAlbumAt(a.id,0);
+    updateDetailFavBtn(a.id);
+    $('#albDetailFavBtn').onclick=()=>toggleAlbFav(a.id);
     $('#albTrackList').replaceChildren(...a.tracks.map((tr,idx)=>{
       const li=el('li',null,'m-item click');
       const meta=el('div',null,'m-meta');meta.append(el('b',tr.title||tr.name));

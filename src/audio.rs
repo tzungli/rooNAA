@@ -137,6 +137,10 @@ pub fn list_cards() -> Vec<(u32, String, String, String)> {
     for e in dir.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let Some(card) = name.strip_prefix("card").and_then(|n| n.parse::<u32>().ok()) else { continue };
+        let card_id = read_trimmed(&format!("/proc/asound/card{card}/id"));
+        if card_id == "UAC2Gadget" {
+            continue;
+        }
         let Some(node) = (0..8).map(|d| format!("/dev/snd/pcmC{card}D{d}p")).find(|p| fs::metadata(p).is_ok()) else { continue };
         let usb = read_trimmed(&format!("/proc/asound/card{card}/usbid"));
         let title = fs::read_to_string("/proc/asound/cards")
@@ -336,6 +340,70 @@ pub struct Playing {
     pub period_frames: usize,
 }
 
+/// Returns `(pid, comm)` of the process currently holding any playback PCM on `card`, if any.
+pub fn dac_owner_pid(card: u32) -> Option<(u32, String)> {
+    let dir = fs::read_dir(format!("/proc/asound/card{card}")).ok()?;
+    for e in dir.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !(name.starts_with("pcm") && name.ends_with('p')) {
+            continue;
+        }
+        let status = fs::read_to_string(e.path().join("sub0/status")).unwrap_or_default();
+        for line in status.lines() {
+            if let Some(rest) = line.trim().strip_prefix("owner_pid") {
+                let pid_str = rest.trim_start_matches([':', ' ', '\t']);
+                if let Ok(pid) = pid_str.parse::<u32>() {
+                    if pid > 0 {
+                        let comm = read_trimmed(&format!("/proc/{pid}/comm"));
+                        return Some((pid, comm));
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Returns the ALSA card index of the currently selected USB DAC, if any.
+pub fn active_card(app: &App) -> Option<u32> {
+    if let Some(dev) = locked(&app.device).as_ref() {
+        return Some(dev.card);
+    }
+    let choice = locked(&app.settings).device.clone();
+    let cards = list_cards();
+    cards.iter().find(|c| !choice.is_empty() && c.3 == choice).or(cards.first()).map(|c| c.0)
+}
+
+/// Preempts an external audio daemon (HQPlayer NAA or Roon Bridge) that currently holds `card`.
+/// Returns `Some(pid)` if a takeover signal/bounce was issued.
+pub fn preempt_external_holder(app: &App, card: u32, force_kill: bool) -> Option<u32> {
+    let (pid, comm) = dac_owner_pid(card)?;
+    if pid == std::process::id() {
+        return None;
+    }
+    let lower = comm.to_ascii_lowercase();
+    let cmdline = fs::read_to_string(format!("/proc/{pid}/cmdline"))
+        .unwrap_or_default()
+        .replace('\0', " ")
+        .to_ascii_lowercase();
+    if lower.contains("networkaudiod") || cmdline.contains("networkaudiod") {
+        log!("last-in wins: taking over DAC from HQPlayer NAA (pid {pid})");
+        if force_kill {
+            unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+        } else {
+            app.naa_bounce();
+        }
+        return Some(pid);
+    }
+    if lower.contains("raat") || lower.contains("roon") || cmdline.contains("raatserver") || cmdline.contains("roonbridge") {
+        let sig = if force_kill { libc::SIGKILL } else { libc::SIGTERM };
+        log!("last-in wins: taking over DAC from Roon Bridge ({comm} pid {pid})");
+        unsafe { libc::kill(pid as libc::pid_t, sig) };
+        return Some(pid);
+    }
+    None
+}
+
 /// Looks for the DAC while nothing is playing.
 pub fn watch_devices(app: Arc<App>) {
     let mut seen: Option<(Vec<(u32, String, String, String)>, String)> = None;
@@ -348,7 +416,10 @@ pub fn watch_devices(app: Arc<App>) {
             let failed = dev.is_none() && !now.0.is_empty();
             {
                 let mut cur = locked(&app.device);
-                if *cur != dev {
+                // If probe only failed because HQPlayer NAA or Roon Bridge is currently holding the DAC,
+                // keep the cached Device info so rooNAA can still preempt and take over when requested.
+                let keep_cached = failed && cur.as_ref().is_some_and(|d| now.0.iter().any(|c| c.0 == d.card));
+                if !keep_cached && *cur != dev {
                     match &dev {
                         Some(d) => log!("DAC: {} ({}, firmware {})", d.name, d.usb_id, d.firmware),
                         None => log!("no DAC"),
@@ -422,6 +493,11 @@ pub fn play(app: Arc<App>) {
     let mut run: Option<Running> = None;
     let (mut frames, mut device) = (Vec::new(), Vec::new());
     loop {
+        if app.release_dac.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            run = None;
+            *locked(&app.playing) = None;
+            *locked(&app.leaving) = None;
+        }
         if let Some(r) = run.as_mut() {
             if let Some(last) = r.fade_out(&app, &mut frames, &mut device) {
                 if last.is_err() {
@@ -456,7 +532,44 @@ pub fn play(app: Arc<App>) {
                 continue;
             };
             let settings = locked(&app.settings).clone();
-            match Output::open(&dev, &plan, &settings) {
+            let opened = match Output::open(&dev, &plan, &settings) {
+                Ok(v) => Ok(v),
+                Err(e) if e.raw_os_error() == Some(libc::EBUSY) => {
+                    // Last-in wins: if HQPlayer NAA or Roon Bridge is holding the DAC, preempt it and retry.
+                    let mut last_err = e;
+                    if preempt_external_holder(&app, dev.card, false).is_some() {
+                        let start = Instant::now();
+                        let mut killed = false;
+                        let mut res = Err(last_err);
+                        while start.elapsed() < Duration::from_millis(1800) {
+                            std::thread::sleep(Duration::from_millis(50));
+                            if start.elapsed() > Duration::from_millis(900) && !killed {
+                                killed = true;
+                                preempt_external_holder(&app, dev.card, true);
+                            }
+                            match Output::open(&dev, &plan, &settings) {
+                                Ok(v) => {
+                                    res = Ok(v);
+                                    break;
+                                }
+                                Err(err) if err.raw_os_error() == Some(libc::EBUSY) => {
+                                    last_err = err;
+                                    res = Err(last_err);
+                                }
+                                Err(err) => {
+                                    res = Err(err);
+                                    break;
+                                }
+                            }
+                        }
+                        res
+                    } else {
+                        Err(last_err)
+                    }
+                }
+                Err(e) => Err(e),
+            };
+            match opened {
                 Ok((out, period)) => {
                     let (bits, upsampled) = locked(&app.stream).as_ref().map_or((32, false), |a| (a.bits, a.upsampling.is_some()));
                     log!("DAC opened: {} at {} Hz{}, period {period}", plan.format.name(), plan.rate, if plan.dop { " (DoP)" } else { "" });

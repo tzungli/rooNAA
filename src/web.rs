@@ -19,7 +19,11 @@ const MAX_BODY: usize = 64 << 20;
 /// The card has not much more room.
 const MAX_SOLOIST: usize = 160 << 20;
 const SOLOIST_PATH: &str = "/api/spotify/program";
+const NAA_PROGRAM_PATH: &str = "/api/naa/program";
+const ROON_PROGRAM_PATH: &str = "/api/roon/program";
+const BACKUP_IMPORT_PATH: &str = "/api/backup/import";
 const BROWSER_STREAM_PATH: &str = "/api/local/browser/stream";
+const BACKUP_MAGIC: &[u8] = b"ROONA-BACKUP-1\n";
 const UPNP: &str = "/upnp/";
 const MAX_COMMAND: usize = 1 << 20;
 
@@ -137,7 +141,7 @@ fn read_request(socket: &TcpStream, app: &Arc<App>) -> std::io::Result<Request> 
         return Ok(Request { method, path, host, own_page, headers, body, too_large: false });
     }
     let most = match clean_path {
-        SOLOIST_PATH if own_page => MAX_SOLOIST,
+        SOLOIST_PATH | ROON_PROGRAM_PATH if own_page => MAX_SOLOIST,
         p if p.starts_with(UPNP) => MAX_COMMAND,
         _ => MAX_BODY,
     };
@@ -179,7 +183,7 @@ fn status(app: &App) -> Value {
         let s = &a.stream;
         let rate = s.format.frame_rate() as f64;
         let v = json!({
-            "origin": match a.from { Origin::Bridge => "bridge", Origin::Dlna => "dlna", Origin::Spotify => "spotify", Origin::Local => "local" }, "rooplayer": a.rooplayer,
+            "origin": match a.from { Origin::Bridge => "bridge", Origin::Dlna => "dlna", Origin::Spotify => "spotify", Origin::Local => "local", Origin::Uac2 => "uac2" }, "rooplayer": a.rooplayer,
             "encoding": format!("{:?}", s.format.encoding), "dsd": s.format.encoding.is_dsd(), "rate": s.format.rate, "bits": a.bits,
             "state": format!("{:?}", s.state()).to_lowercase(), "position_s": s.played as f64 / rate,
             "buffer_ms": s.buffered() as f64 * 1000.0 / rate, "underruns": s.underruns,
@@ -201,7 +205,7 @@ fn status(app: &App) -> Value {
         "device": dev, "caps": app.caps().map(|c| c.1),
         "cards": audio::list_cards().iter().map(|c| json!({ "name": c.2, "usb_id": c.3 })).collect::<Vec<_>>(),
         "gain": app.gain.load(Ordering::Relaxed), "playing": *locked(&app.playing), "stream": stream, "intervals": intervals.and_then(net::summarize), "sender": sender,
-        "dlna": app.dlna_status(), "spotify": app.spotify_status(), "local": app.local_status(), "now": app.now.status(), "controls": app.controls(), "screen": app.screen.size(),
+        "dlna": app.dlna_status(), "spotify": app.spotify_status(), "uac2": app.uac2_status(), "hqp_naa": app.naa_status(), "roon_bridge": app.roon_status(), "local": app.local_status(), "now": app.now.status(), "controls": app.controls(), "screen": app.screen.size(),
         "xruns": app.xruns.load(Ordering::Relaxed), "bad_packets": app.bad_packets.load(Ordering::Relaxed),
         "speeds": *locked(&app.speeds), "speed_test": app.speed_test.progress(),
         "throttled": system::throttled(), "weak_supply": system::weak_supply(), "clock_mhz": system::clock_mhz(), "boost": system::boost(&app.model), "update": app.update.status(), "settings": shown(&locked(&app.settings)),
@@ -248,11 +252,24 @@ pub fn change_settings(app: &Arc<App>, mut change: Value) -> Result<Value, Strin
         if new.dlna.volume != old.dlna.volume {
             app.dlna_volume_mode_changed(new.dlna.start_volume);
         }
-        if new.upsampling != old.upsampling || new.spotify.upsampling != old.spotify.upsampling {
+        if new.upsampling != old.upsampling || new.spotify.upsampling != old.spotify.upsampling || new.uac2.upsampling != old.uac2.upsampling {
             app.upsampling_changed();
         }
         if new.leds_off != old.leds_off {
             system::apply_leds(new.leds_off);
+        }
+        if new.dummy_dac != old.dummy_dac {
+            system::apply_dummy_dac(new.dummy_dac);
+            app.rescan.store(true, Ordering::SeqCst);
+        }
+        if new.hqp_naa != old.hqp_naa || new.name != old.name {
+            app.naa_changed();
+        }
+        if new.roon_bridge != old.roon_bridge || new.name != old.name {
+            app.roon_changed();
+        }
+        if new.uac2 != old.uac2 || new.name != old.name {
+            app.uac2_changed();
         }
     }
     let restart = new.network != old.network || new.wifi.enabled != old.wifi.enabled;
@@ -270,6 +287,273 @@ fn shown(s: &Settings) -> Settings {
         share.password.clear();
     }
     s
+}
+
+/// Packs settings, album library index, and CPU speed benchmark into a single CRC32-verified `.roobak` file.
+fn export_backup(app: &App) -> Vec<u8> {
+    let mut files: Vec<(&str, Vec<u8>)> = Vec::new();
+    let settings = locked(&app.settings).clone();
+    if let Ok(json) = serde_json::to_vec_pretty(&settings) {
+        files.push(("roona.json", json));
+    }
+    if let Some(lib) = system::load_data(crate::local::library::INDEX_FILE) {
+        files.push((crate::local::library::INDEX_FILE, lib));
+    }
+    if let Some(speeds) = system::load_speeds() {
+        files.push(("speed.json", speeds.into_bytes()));
+    }
+    let mut out = BACKUP_MAGIC.to_vec();
+    for (name, data) in files {
+        out.extend_from_slice(&(name.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(&data);
+    }
+    let sum = crate::wire::crc32(&out);
+    out.extend_from_slice(&sum.to_le_bytes());
+    out
+}
+
+/// Validates and restores a `.roobak` archive onto the SD card and reloads settings + album library live.
+fn import_backup(app: &Arc<App>, raw: &[u8]) -> Result<Value, String> {
+    let (body, sum_bytes) = raw.split_at_checked(raw.len().checked_sub(4).ok_or("invalid_backup")?).ok_or("invalid_backup")?;
+    if crate::wire::crc32(body).to_le_bytes() != sum_bytes {
+        return Err("invalid_backup".into());
+    }
+    let mut rest = body.strip_prefix(BACKUP_MAGIC).ok_or("invalid_backup")?;
+    let mut settings_bytes: Option<&[u8]> = None;
+    let mut library_bytes: Option<&[u8]> = None;
+    let mut speed_bytes: Option<&[u8]> = None;
+    while !rest.is_empty() {
+        if rest.len() < 8 {
+            return Err("invalid_backup".into());
+        }
+        let nlen = u32::from_le_bytes(rest[0..4].try_into().unwrap()) as usize;
+        let dlen = u32::from_le_bytes(rest[4..8].try_into().unwrap()) as usize;
+        let end = 8usize.checked_add(nlen).and_then(|x| x.checked_add(dlen)).filter(|e| *e <= rest.len()).ok_or("invalid_backup")?;
+        let name = std::str::from_utf8(&rest[8..8 + nlen]).map_err(|_| "invalid_backup")?;
+        let payload = &rest[8 + nlen..end];
+        match name {
+            "roona.json" => settings_bytes = Some(payload),
+            n if n == crate::local::library::INDEX_FILE => library_bytes = Some(payload),
+            "speed.json" => speed_bytes = Some(payload),
+            _ => {}
+        }
+        rest = &rest[end..];
+    }
+    let mut restored_settings = false;
+    let mut restored_library = false;
+    let mut restart = false;
+    if let Some(sb) = settings_bytes {
+        let old = locked(&app.settings).clone();
+        let new = serde_json::from_slice::<Settings>(sb)
+            .map_err(|_| "invalid_backup")?
+            .checked()
+            .map_err(String::from)?;
+        system::save_settings(&new).map_err(|e| format!("card: {e}"))?;
+        *locked(&app.settings) = new.clone();
+        restart = new.network != old.network || new.wifi.enabled != old.wifi.enabled;
+        system::apply_leds(new.leds_off);
+        if new.dummy_dac != old.dummy_dac {
+            system::apply_dummy_dac(new.dummy_dac);
+        }
+        app.rescan.store(true, Ordering::SeqCst);
+        app.transport_changed();
+        app.caps_changed();
+        app.upsampling_changed();
+        app.naa_changed();
+        app.uac2_changed();
+        // Auto-mount any restored NAS/SMB shares in the background so album covers & playback work immediately
+        let restored_smb = new.smb.clone();
+        if !restored_smb.is_empty() {
+            let app_bg = app.clone();
+            std::thread::spawn(move || {
+                for share in restored_smb {
+                    let _ = app_bg.local.storage.mount_smb(&share);
+                }
+            });
+        }
+        restored_settings = true;
+    }
+    if let Some(lb) = library_bytes {
+        system::save_data(crate::local::library::INDEX_FILE, lb).map_err(|e| format!("card: {e}"))?;
+        app.local.library.load_from_disk();
+        restored_library = true;
+    }
+    if let Some(sp) = speed_bytes {
+        let _ = system::save_speeds(sp);
+        *locked(&app.speeds) = dsp::speed::load(&app.model);
+    }
+    if !restored_settings && !restored_library {
+        return Err("invalid_backup".into());
+    }
+    let albums = app.local.library.list_albums("").len();
+    log!("backup restored (settings={restored_settings}, library={restored_library}, albums={albums})");
+    Ok(json!({
+        "ok": true,
+        "settings": shown(&locked(&app.settings)),
+        "albums": albums,
+        "restart": restart,
+    }))
+}
+
+#[cfg(test)]
+mod backup_tests {
+    use super::*;
+    use std::sync::Mutex;
+    use crate::local::library::{Album, AlbumTrack, INDEX_FILE};
+    use crate::settings::{MusicFolder, SmbShare};
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+
+    fn test_app() -> Arc<App> {
+        Arc::new(App {
+            id: "test-id".into(),
+            model: "Raspberry Pi 4 Model B".into(),
+            max_mtu: 1500,
+            settings: Mutex::new(Settings::default()),
+            device: Mutex::new(None),
+            stream: Mutex::new(None),
+            leaving: Mutex::new(None),
+            playing: Mutex::new(None),
+            control: crate::control::Control::default(),
+            rescan: std::sync::atomic::AtomicBool::new(false),
+            release_dac: std::sync::atomic::AtomicBool::new(false),
+            dlna: crate::dlna::Dlna::new(30),
+            spotify: Default::default(),
+            uac2: Default::default(),
+            naa: Default::default(),
+            roon: Default::default(),
+            local: Default::default(),
+            now: Default::default(),
+            screen: Default::default(),
+            speeds: Mutex::new(None),
+            speed_test: Default::default(),
+            gain: std::sync::atomic::AtomicU32::new(65536),
+            xruns: std::sync::atomic::AtomicU64::new(0),
+            bad_packets: std::sync::atomic::AtomicU64::new(0),
+            wifi: Default::default(),
+            update: Default::default(),
+        })
+    }
+
+    #[test]
+    fn backup_roundtrip_restores_settings_library_and_rejects_corruption() {
+        let dir = std::env::temp_dir().join(format!("roona-backup-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("ROONA_DATA", &dir);
+
+        let app = test_app();
+        // 1. Populate realistic settings (NAS share with password, folders, favorites, UAC2, HQPlayer NAA)
+        {
+            let mut s = locked(&app.settings);
+            s.name = "LivingRoom-Pi".into();
+            s.dummy_dac = true;
+            s.uac2.enabled = true;
+            s.hqp_naa.enabled = false;
+            s.favorite_albums = vec!["alb-2".into()];
+            s.smb.push(SmbShare {
+                id: "smb-123".into(),
+                name: "Aurender".into(),
+                host: "192.168.50.83".into(),
+                share: "Aurender".into(),
+                username: "music".into(),
+                password: "secret-password".into(),
+                version: "3.0".into(),
+            });
+            s.music_folders.push(MusicFolder {
+                source: "smb".into(),
+                id: "smb-123".into(),
+                path: "QOBUZ".into(),
+                label: "Aurender/QOBUZ".into(),
+            });
+            system::save_settings(&s).unwrap();
+        }
+        // 2. Populate album library index on disk with added_at timestamps
+        let albums = vec![
+            Album {
+                id: "alb-1".into(),
+                title: "Kind of Blue".into(),
+                artist: "Miles Davis".into(),
+                source: "smb".into(),
+                mount_id: "smb-123".into(),
+                dir_rel: "Jazz/Kind of Blue".into(),
+                cover_rel: None,
+                format: "FLAC 96k/24b".into(),
+                added_at: 1_700_000_000,
+                tracks: vec![AlbumTrack {
+                    name: "01.flac".into(),
+                    rel_path: "Jazz/Kind of Blue/01.flac".into(),
+                    title: "So What".into(),
+                    artist: "Miles Davis".into(),
+                    disc: Some(1),
+                    track: Some(1),
+                    format: "FLAC".into(),
+                    duration_s: Some(562.0),
+                }],
+            },
+            Album {
+                id: "alb-2".into(),
+                title: "Random Access Memories".into(),
+                artist: "Daft Punk".into(),
+                source: "smb".into(),
+                mount_id: "smb-123".into(),
+                dir_rel: "Electronic/RAM".into(),
+                cover_rel: None,
+                format: "DSF DSD128".into(),
+                added_at: 1_798_000_000,
+                tracks: vec![],
+            },
+        ];
+        let mut gz = GzEncoder::new(Vec::new(), Compression::default());
+        gz.write_all(&serde_json::to_vec(&albums).unwrap()).unwrap();
+        system::save_data(INDEX_FILE, &gz.finish().unwrap()).unwrap();
+        system::save_speeds(br#"{"model":"Raspberry Pi 4 Model B","entries":[]}"#).unwrap();
+
+        // 3. Export backup
+        let bak = export_backup(&app);
+        assert!(bak.starts_with(BACKUP_MAGIC));
+
+        // 4. Simulate freshly reflashed SD card: wipe dir & create brand new empty App
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let fresh = test_app();
+        assert_eq!(fresh.local.library.list_albums("").len(), 0);
+
+        // 5. Reject corrupted / truncated / bad-magic backups
+        assert_eq!(import_backup(&fresh, b"not a backup"), Err("invalid_backup".into()));
+        let mut tampered = bak.clone();
+        tampered[20] ^= 0xFF;
+        assert_eq!(import_backup(&fresh, &tampered), Err("invalid_backup".into()));
+        assert_eq!(import_backup(&fresh, &bak[..bak.len() - 5]), Err("invalid_backup".into()));
+
+        // 6. Import valid backup into fresh App
+        let res = import_backup(&fresh, &bak).unwrap();
+        assert_eq!(res["ok"], true);
+        assert_eq!(res["albums"], 2);
+        // Credentials are stripped in HTTP response `settings`, but preserved on disk & in memory!
+        assert_eq!(res["settings"]["smb"][0]["password"], "");
+        let restored = locked(&fresh.settings).clone();
+        assert_eq!(restored.name, "LivingRoom-Pi");
+        assert!(restored.dummy_dac);
+        assert!(restored.uac2.enabled);
+        assert_eq!(restored.favorite_albums, vec!["alb-2".to_string()]);
+        assert_eq!(restored.smb.len(), 1);
+        assert_eq!(restored.smb[0].password, "secret-password");
+        assert_eq!(restored.music_folders.len(), 1);
+
+        // 7. Verify album library loaded live with exact added_at timestamps
+        let list = fresh.local.library.list_albums("");
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].id, "alb-1");
+        assert_eq!(list[0].added_at, 1_700_000_000);
+        assert_eq!(list[1].id, "alb-2");
+        assert_eq!(list[1].added_at, 1_798_000_000);
+        assert!(system::load_speeds().is_some());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 fn percent_decode(s: &str) -> String {
@@ -329,6 +613,9 @@ fn act(app: &Arc<App>, path: &str, body: &[u8]) -> Option<Result<Value, String>>
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(300));
             app.spotify_leave();
+            app.uac2_leave();
+            app.naa_leave();
+            app.roon_leave();
             system::restart(power_off);
         });
         Ok(json!({ "ok": true }))
@@ -375,6 +662,13 @@ fn act(app: &Arc<App>, path: &str, body: &[u8]) -> Option<Result<Value, String>>
         "/api/spotify/program/remove" => app.spotify_install(None),
         "/api/spotify/key" => app.spotify_set_key(body),
         "/api/spotify/forget" => app.spotify_forget(),
+        "/api/naa/download" => app.naa_download(),
+        NAA_PROGRAM_PATH => app.naa_install(body),
+        "/api/naa/remove" => app.naa_remove(),
+        "/api/roon/download" => app.roon_download(),
+        ROON_PROGRAM_PATH => app.roon_install(body),
+        "/api/roon/remove" => app.roon_remove(),
+        BACKUP_IMPORT_PATH => import_backup(app, body),
         "/api/update" => system::unpack_update(body).map_err(String::from).and_then(|p| install(Some(p))),
         "/api/update/check" => app.update_check(),
         "/api/update/install" => app.update_install(),
@@ -439,6 +733,24 @@ fn act(app: &Arc<App>, path: &str, body: &[u8]) -> Option<Result<Value, String>>
                 )
             }),
         "/api/local/scan" => app.local_library_scan(),
+        "/api/local/favorite" => serde_json::from_slice::<Value>(body)
+            .map_err(|e| e.to_string())
+            .and_then(|v| {
+                let id = v["id"].as_str().ok_or("id")?.trim().to_string();
+                if id.is_empty() {
+                    return Err("id".into());
+                }
+                let mut s = locked(&app.settings);
+                let fav = if let Some(pos) = s.favorite_albums.iter().position(|x| x == &id) {
+                    s.favorite_albums.remove(pos);
+                    false
+                } else {
+                    s.favorite_albums.push(id);
+                    true
+                };
+                system::save_settings(&s).map_err(|e| format!("card: {e}"))?;
+                Ok(json!({ "ok": true, "favorite": fav, "favorites": s.favorite_albums }))
+            }),
         "/api/local/album/play" => serde_json::from_slice::<Value>(body)
             .map_err(|e| e.to_string())
             .and_then(|v| app.local_play_album(v["id"].as_str().unwrap_or(""), v["index"].as_u64().unwrap_or(0) as usize)),
@@ -494,6 +806,15 @@ fn answer(app: &Arc<App>, mut socket: TcpStream) -> std::io::Result<()> {
     }
     if let Some(a) = ASSETS.iter().find(|a| a.path == path && r.method == "GET" && is_own_host(&r.host)) {
         return a.send(&r, socket);
+    }
+    if r.method == "GET" && path == "/api/backup/export" && is_own_host(&r.host) {
+        let data = export_backup(app);
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"rooNAA-backup.roobak\"\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+            data.len()
+        );
+        socket.write_all(head.as_bytes())?;
+        return socket.write_all(&data);
     }
     if r.method == "GET" && path == "/source/genet-jumbo.tar.xz" && is_own_host(&r.host) {
         // The licence of Linux asks for the source of the changed driver

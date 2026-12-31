@@ -16,7 +16,7 @@ use serde::Serialize;
 
 use crate::{log, system};
 
-const RUNTIME: &[u8] = include_bytes!("../../extras/built/spotify-runtime.tar.xz");
+pub(crate) const RUNTIME: &[u8] = include_bytes!("../../extras/built/spotify-runtime.tar.xz");
 const LICENSES: &[u8] = include_bytes!("../../extras/built/spotify-licenses.txt.xz");
 /// Soloist stops working this long after it was built.
 const LIFE: Duration = Duration::from_secs(90 * 86400);

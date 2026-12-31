@@ -5,6 +5,7 @@ initramfs initrd.img followkernel
 dtparam=audio=off
 dtoverlay=disable-wifi
 dtoverlay=disable-bt
+dtoverlay=dwc2,dr_mode=peripheral
 disable_splash=1
 boot_delay=0
 hdmi_force_hotplug=0

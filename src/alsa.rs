@@ -120,8 +120,52 @@ const HW_PARAMS: u32 = ioc(3, 0x11, 608);
 const SW_PARAMS: u32 = ioc(3, 0x13, 136);
 const DELAY: u32 = ioc(2, 0x21, 8);
 const PREPARE: u32 = ioc(0, 0x40, 0);
+const START: u32 = ioc(0, 0x42, 0);
 const DROP: u32 = ioc(0, 0x43, 0);
 const WRITEI: u32 = ioc(1, 0x50, 24);
+const READI: u32 = ioc(2, 0x51, 24);
+
+const fn ioc_ctl(dir: u32, nr: u32, size: usize) -> u32 {
+    dir << 30 | (size as u32) << 16 | (b'U' as u32) << 8 | nr
+}
+
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct CtlElemId {
+    numid: u32,
+    iface: i32,
+    device: u32,
+    subdevice: u32,
+    name: [u8; 44],
+    index: u32,
+}
+
+#[repr(C)]
+struct CtlElemList {
+    offset: u32,
+    space: u32,
+    used: u32,
+    count: u32,
+    pids: *mut CtlElemId,
+    reserved: [u8; 56],
+}
+
+#[repr(C)]
+struct CtlElemValue {
+    id: CtlElemId,
+    indirect: u32,
+    _pad: u32,
+    integer: [i64; 128],
+    reserved: [u8; 128],
+}
+
+const _: () = assert!(std::mem::size_of::<CtlElemId>() == 64);
+const _: () = assert!(std::mem::size_of::<CtlElemList>() == 80);
+const _: () = assert!(std::mem::size_of::<CtlElemValue>() == 1224);
+
+const CTL_ELEM_LIST: u32 = ioc_ctl(3, 0x10, 80);
+const CTL_ELEM_READ: u32 = ioc_ctl(3, 0x12, 1224);
+const CTL_ELEM_WRITE: u32 = ioc_ctl(3, 0x13, 1224);
 
 impl HwParams {
     fn any() -> Self {
@@ -289,5 +333,144 @@ impl Pcm {
     pub fn delay(&self) -> u64 {
         let mut d = 0i64;
         if unsafe { libc::ioctl(self.fd, DELAY as _, &mut d) } < 0 { 0 } else { d.max(0) as u64 }
+    }
+
+    /// Opens a capture PCM device (`/dev/snd/pcmC{card}D{dev}c`) with low-latency capture thresholds.
+    pub fn open_capture(path: &str, format: SampleFormat, rate: u32, channels: u16, period_us: u32, buffer_us: u32) -> Result<Self> {
+        let fd = open_node(path)?;
+        let mut pcm = Self { fd, frame_bytes: format.bytes() * channels as usize, period: 0, buffer: 0 };
+        unsafe {
+            let flags = libc::fcntl(fd, libc::F_GETFL);
+            check(libc::fcntl(fd, libc::F_SETFL, flags & !libc::O_NONBLOCK))?;
+        }
+        let mut done = None;
+        for sizes in [Some((period_us, buffer_us)), None] {
+            let mut p = HwParams::any();
+            p.only(ACCESS, RW_INTERLEAVED);
+            p.only(FORMAT, format as u32);
+            p.range(CHANNELS, channels as u32, channels as u32);
+            p.range(RATE, rate, rate);
+            if let Some((period, buffer)) = sizes {
+                p.range(PERIOD_TIME, period, buffer);
+                p.range(BUFFER_TIME, 0, buffer);
+            }
+            match check(unsafe { libc::ioctl(fd, HW_PARAMS as _, &mut p) }) {
+                Ok(()) => {
+                    done = Some(p);
+                    break;
+                }
+                Err(e) if sizes.is_none() => return Err(e),
+                Err(_) => {}
+            }
+        }
+        let p = done.expect("the loop returns on failure");
+        pcm.period = p.intervals[PERIOD_SIZE].min as usize;
+        pcm.buffer = p.intervals[BUFFER_SIZE].min as usize;
+        let mut boundary = pcm.buffer as u64;
+        while boundary * 2 <= i64::MAX as u64 - pcm.buffer as u64 {
+            boundary *= 2;
+        }
+        let mut s = SwParams {
+            tstamp_mode: 0,
+            period_step: 1,
+            sleep_min: 0,
+            avail_min: pcm.period as u64,
+            xfer_align: 1,
+            start_threshold: 1,
+            stop_threshold: pcm.buffer as u64,
+            silence_threshold: 0,
+            silence_size: 0,
+            boundary,
+            proto: 0,
+            tstamp_type: 0,
+            reserved: [0; 56],
+        };
+        check(unsafe { libc::ioctl(fd, SW_PARAMS as _, &mut s) })?;
+        pcm.prepare()?;
+        check(unsafe { libc::ioctl(fd, START as _) })?;
+        Ok(pcm)
+    }
+
+    /// Reads interleaved frames from a capture PCM device. Returns byte count read.
+    pub fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        let frames = (buf.len() / self.frame_bytes) as u64;
+        if frames == 0 {
+            return Ok(0);
+        }
+        loop {
+            let mut x = Xferi { result: 0, buf: buf.as_mut_ptr().cast(), frames };
+            if unsafe { libc::ioctl(self.fd, READI as _, &mut x) } < 0 {
+                let e = Error::last_os_error();
+                if e.raw_os_error() == Some(libc::EINTR) {
+                    continue;
+                }
+                return Err(e);
+            }
+            return Ok((x.result.max(0) as usize * self.frame_bytes).min(buf.len()));
+        }
+    }
+}
+
+/// Minimal ALSA control interface (`/dev/snd/controlC{card}`) for reading/writing integer mixer controls
+/// such as `UAC2Gadget`'s `"Capture Rate"` and `"Capture Pitch 1000000"`.
+pub struct Ctl {
+    fd: c_int,
+}
+
+impl Drop for Ctl {
+    fn drop(&mut self) {
+        unsafe { libc::close(self.fd) };
+    }
+}
+
+impl Ctl {
+    pub fn open(card: u32) -> Result<Self> {
+        let path = format!("/dev/snd/controlC{card}");
+        Ok(Self { fd: open_node(&path)? })
+    }
+
+    pub fn find_id(&self, target_name: &str) -> Option<CtlElemId> {
+        let mut list = CtlElemList {
+            offset: 0,
+            space: 0,
+            used: 0,
+            count: 0,
+            pids: std::ptr::null_mut(),
+            reserved: [0; 56],
+        };
+        if unsafe { libc::ioctl(self.fd, CTL_ELEM_LIST as _, &mut list) } < 0 || list.count == 0 {
+            return None;
+        }
+        let n = list.count.min(256) as usize;
+        let mut ids = vec![
+            CtlElemId { numid: 0, iface: 0, device: 0, subdevice: 0, name: [0; 44], index: 0 };
+            n
+        ];
+        list.space = n as u32;
+        list.pids = ids.as_mut_ptr();
+        if unsafe { libc::ioctl(self.fd, CTL_ELEM_LIST as _, &mut list) } < 0 {
+            return None;
+        }
+        for id in &ids[..list.used.min(n as u32) as usize] {
+            let raw = id.name.split(|b| *b == 0).next().unwrap_or_default();
+            if raw == target_name.as_bytes() {
+                return Some(*id);
+            }
+        }
+        None
+    }
+
+    pub fn read_i64(&self, id: CtlElemId) -> Option<i64> {
+        let mut v = CtlElemValue { id, indirect: 0, _pad: 0, integer: [0; 128], reserved: [0; 128] };
+        if unsafe { libc::ioctl(self.fd, CTL_ELEM_READ as _, &mut v) } < 0 {
+            return None;
+        }
+        Some(v.integer[0])
+    }
+
+    pub fn write_i64(&self, id: CtlElemId, value: i64) -> bool {
+        let mut v = CtlElemValue { id, indirect: 0, _pad: 0, integer: [0; 128], reserved: [0; 128] };
+        v.integer[0] = value;
+        unsafe { libc::ioctl(self.fd, CTL_ELEM_WRITE as _, &mut v) >= 0 }
     }
 }

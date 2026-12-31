@@ -30,6 +30,7 @@ fn name(o: Origin) -> &'static str {
         Origin::Dlna => "dlna",
         Origin::Spotify => "spotify",
         Origin::Local => "local",
+        Origin::Uac2 => "uac2",
     }
 }
 
@@ -41,6 +42,7 @@ impl App {
             Origin::Dlna => Some(self.dlna_actions()),
             Origin::Spotify => Some(self.spotify_actions()),
             Origin::Local => Some(self.local_actions()),
+            Origin::Uac2 => Some(Vec::new()),
         }
     }
 
@@ -65,6 +67,7 @@ impl App {
             Origin::Bridge => self.ask_sender(action),
             Origin::Spotify => self.spotify_control(action),
             Origin::Local => self.local_control(action)?,
+            Origin::Uac2 => return Err("not_possible".into()),
             Origin::Dlna => match action {
                 // The app keeps the list to itself, so this is the beginning of the song
                 Action::Previous => self.dlna_seek(0.0),

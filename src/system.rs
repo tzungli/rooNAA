@@ -352,6 +352,54 @@ pub fn save_soloist_session(session: Option<&[u8]>) -> std::io::Result<()> {
     store(&[(SOLOIST_SESSION, session)])
 }
 
+const HQP_NAA_DEB: &str = "networkaudiod.deb";
+const HQP_NAA_VER: &str = "networkaudiod.ver";
+
+/// The official Signalyst `networkaudiod` ARM64 `.deb` downloaded or uploaded by the user.
+pub fn load_naa() -> Option<Vec<u8>> {
+    fs::read(data_dir().join(HQP_NAA_DEB)).ok()
+}
+
+pub fn load_naa_version() -> Option<String> {
+    fs::read_to_string(data_dir().join(HQP_NAA_VER)).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+pub fn save_naa(archive: Option<&[u8]>, version: Option<&str>) -> std::io::Result<()> {
+    if let Some(a) = archive {
+        room_for(a.len() as u64)?;
+    }
+    store(&[(HQP_NAA_DEB, archive), (HQP_NAA_VER, version.map(str::as_bytes))])
+}
+
+const ROON_ARCHIVE: &str = "roonbridge.tar.bz2";
+const ROON_VER: &str = "roonbridge.ver";
+const ROON_ID: &str = "roonbridge.id";
+
+/// Persisted Roon Bridge unique machine ID (`.rmembid`) so Roon Core recognizes this device across reboots.
+pub fn load_roon_id() -> Option<Vec<u8>> {
+    fs::read(data_dir().join(ROON_ID)).ok().filter(|b| !b.is_empty())
+}
+
+pub fn save_roon_id(id: Option<&[u8]>) -> std::io::Result<()> {
+    store(&[(ROON_ID, id)])
+}
+
+/// The official Roon Labs `RoonBridge_linuxarmv8.tar.bz2` downloaded or uploaded by the user.
+pub fn load_roon() -> Option<Vec<u8>> {
+    fs::read(data_dir().join(ROON_ARCHIVE)).ok()
+}
+
+pub fn load_roon_version() -> Option<String> {
+    fs::read_to_string(data_dir().join(ROON_VER)).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+pub fn save_roon(archive: Option<&[u8]>, version: Option<&str>) -> std::io::Result<()> {
+    if let Some(a) = archive {
+        room_for(a.len() as u64)?;
+    }
+    store(&[(ROON_ARCHIVE, archive), (ROON_VER, version.map(str::as_bytes))])
+}
+
 /// Leaves enough free for the next update of this device.
 fn room_for(bytes: u64) -> std::io::Result<()> {
     const SPARE: u64 = 64 << 20;
@@ -524,6 +572,23 @@ pub fn apply_leds(off: bool) {
         if off {
             let _ = fs::write(format!("{dir}/brightness"), "0");
         }
+    }
+}
+
+/// Loads or unloads the Linux `snd-dummy` virtual ALSA sound card (for testing without a physical DAC).
+pub fn apply_dummy_dac(enabled: bool) {
+    if !on_device() {
+        return;
+    }
+    let args: &[&str] = if enabled { &["snd-dummy"] } else { &["-r", "snd-dummy"] };
+    match std::process::Command::new("modprobe").args(args).output() {
+        Ok(o) if o.status.success() => log!("virtual DAC (snd-dummy): {}", if enabled { "loaded" } else { "unloaded" }),
+        Ok(o) if enabled => {
+            let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+            log!("virtual DAC (snd-dummy) failed to load: {err}");
+        }
+        Err(e) if enabled => log!("virtual DAC (snd-dummy) failed: {e}"),
+        _ => {}
     }
 }
 

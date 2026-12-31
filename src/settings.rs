@@ -292,6 +292,32 @@ pub struct MusicFolder {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct Uac2Settings {
+    pub enabled: bool,
+    /// Whether the settings on the Upsampling tab also apply to USB Audio Input.
+    pub upsampling: bool,
+}
+
+impl Default for Uac2Settings {
+    fn default() -> Self {
+        Self { enabled: false, upsampling: true }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct HqpNaaSettings {
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct RoonBridgeSettings {
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     pub name: String,
     /// USB id of the DAC to use, empty for the first one.
@@ -304,9 +330,14 @@ pub struct Settings {
     /// How long the DAC keeps getting silence after a stream.
     pub release_after_s: u32,
     pub leds_off: bool,
+    /// Load Linux `snd-dummy` virtual sound card for testing without a physical USB DAC.
+    pub dummy_dac: bool,
     pub transport: Transport,
     pub dlna: Dlna,
     pub spotify: SpotifySettings,
+    pub uac2: Uac2Settings,
+    pub hqp_naa: HqpNaaSettings,
+    pub roon_bridge: RoonBridgeSettings,
     pub upsampling: Upsampling,
     pub screen: Screen,
     pub network: Network,
@@ -316,6 +347,8 @@ pub struct Settings {
     pub smb: Vec<SmbShare>,
     /// Imported music folders for the standalone Album Library.
     pub music_folders: Vec<MusicFolder>,
+    /// Album IDs marked as favorites in the standalone Album Library.
+    pub favorite_albums: Vec<String>,
     /// One-time migration flag: upgrades the old -4.0 dB default headroom to -3.0 dB once.
     #[serde(default)]
     pub headroom_default_v3: bool,
@@ -332,9 +365,13 @@ impl Default for Settings {
             relock_mute_ms: 300,
             release_after_s: 10,
             leds_off: false,
+            dummy_dac: false,
             transport: Transport::default(),
             dlna: Dlna::default(),
             spotify: SpotifySettings::default(),
+            uac2: Uac2Settings::default(),
+            hqp_naa: HqpNaaSettings::default(),
+            roon_bridge: RoonBridgeSettings::default(),
             upsampling: Upsampling::default(),
             screen: Screen::default(),
             network: Network::default(),
@@ -342,6 +379,7 @@ impl Default for Settings {
             update: UpdateMode::Notify,
             smb: Vec::new(),
             music_folders: Vec::new(),
+            favorite_albums: Vec::new(),
             headroom_default_v3: true,
         }
     }

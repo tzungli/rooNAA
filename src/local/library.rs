@@ -25,7 +25,7 @@ use crate::{locked, log, system};
 use super::storage::Storage;
 use super::tags::{is_audio_file, natural_cmp, probe_meta, sort_tracks};
 
-const INDEX_FILE: &str = "roona-albums.json.gz";
+pub const INDEX_FILE: &str = "roona-albums.json.gz";
 const MAX_COVER_CACHE: usize = 512;
 const THUMB_SIZE: u32 = 360;
 const COVER_NAMES: &[&str] = &[
@@ -57,6 +57,8 @@ pub struct Album {
     /// Relative path (inside the mount) to an external cover image, if present.
     pub cover_rel: Option<String>,
     pub format: String,
+    #[serde(default)]
+    pub added_at: u64,
     pub tracks: Vec<AlbumTrack>,
 }
 
@@ -69,6 +71,7 @@ pub struct AlbumSummary {
     pub mount_id: String,
     pub track_count: usize,
     pub format: String,
+    pub added_at: u64,
 }
 
 #[derive(Default)]
@@ -266,6 +269,7 @@ impl Library {
                 mount_id: a.mount_id.clone(),
                 track_count: a.tracks.len(),
                 format: a.format.clone(),
+                added_at: a.added_at,
             })
             .collect()
     }
@@ -316,8 +320,20 @@ impl Library {
             scan_dir_streaming(&root, &dir, 0, &mut |dir_rel, dir_path, audio_files| {
                 let folder_name = dir_path.file_name().and_then(|n| n.to_str()).unwrap_or("Album").to_string();
                 let cover_rel = find_folder_cover(&dir_path, &dir_rel);
+                let dir_mtime = fs::metadata(&dir_path)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
                 for (name, path) in audio_files {
                     let meta = probe_meta(&path);
+                    let file_mtime = fs::metadata(&path)
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_secs())
+                        .unwrap_or(dir_mtime);
                     total_scanned += 1;
                     if total_scanned <= 10 || total_scanned % 4 == 0 {
                         locked(&self.data).scanned_files = total_scanned;
@@ -334,8 +350,12 @@ impl Library {
                         dir_rel: dir_rel.clone(),
                         cover_rel: cover_rel.clone(),
                         format: meta.format.clone(),
+                        added_at: file_mtime.max(dir_mtime),
                         tracks: Vec::new(),
                     });
+                    if file_mtime > entry_album.added_at {
+                        entry_album.added_at = file_mtime;
+                    }
                     if entry_album.artist.is_empty() && !meta.artist.is_empty() {
                         entry_album.artist = meta.artist.clone();
                     }
@@ -417,6 +437,7 @@ mod tests {
                 dir_rel: "Jazz".into(),
                 cover_rel: None,
                 format: "FLAC 96 kHz / 24 bit".into(),
+                added_at: 1_700_000_000,
                 tracks: vec![AlbumTrack {
                     name: "01.flac".into(),
                     rel_path: "Jazz/01.flac".into(),
@@ -437,6 +458,7 @@ mod tests {
                 dir_rel: "Miles".into(),
                 cover_rel: None,
                 format: "DSD64".into(),
+                added_at: 1_710_000_000,
                 tracks: vec![AlbumTrack {
                     name: "01.dsf".into(),
                     rel_path: "Miles/01.dsf".into(),

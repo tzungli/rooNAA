@@ -21,3 +21,7 @@ d4adfb77a7ea7f68f73862ce2e7f2786d997f992508981bb2e37f81c539a878f pool/main/libv/
 543fd0c07887df036cad5a913057dd0c58a60fd6de2709a721900bfce87dfa28 pool/main/libv/libvorbis/libvorbisenc2_1.3.7-3build2_arm64.deb
 2df4a14fea0c98f2e52c8ad3e2cfed6f5d40b66e5aa15af01eba24edfe2686ae pool/main/libx/libxau/libxau6_1.0.11-1build2_arm64.deb
 e90265c37e823b293a4c0db30a906772d6f675d15a73c747c7431b5a5b0db8e6 pool/main/libx/libxdmcp/libxdmcp6_1.1.5-2_arm64.deb
+8c0a91835fb201172e4ab88af2bbaf8f937d1fec2c99c5046da3e4bc905baf29 pool/main/a/alsa-lib/libasound2t64_1.2.15.3-1ubuntu1.3_arm64.deb
+5e5da9b434af4d26d61ad9abe5446242504c78e7f14340d268e2efb45f1f6026 pool/main/a/alsa-lib/libasound2-data_1.2.15.3-1ubuntu1.3_all.deb
+3f4ef035018933af69033a5391ba8cf7b793afbdd9d82c65de57cc4666156f5a pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1ubuntu3_arm64.deb
+9ada8cf212787ead17a496fa39c3e727d7273b2e900da96aa921949d404b16bb pool/main/o/openssl/libssl3t64_3.5.5-1ubuntu3_arm64.deb

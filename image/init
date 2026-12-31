@@ -5,6 +5,7 @@ export PATH=/bin
 /bin/busybox --install -s /bin
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
+mount -t configfs none /sys/kernel/config 2>/dev/null || true
 mount -t devtmpfs dev /dev 2>/dev/null
 exec < /dev/null > /dev/null 2>&1
 mkdir -p /dev/pts /run /boot /tmp

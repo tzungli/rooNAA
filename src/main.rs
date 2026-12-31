@@ -9,15 +9,18 @@ mod https;
 mod link;
 mod local;
 mod mdns;
+mod naa;
 mod net;
 mod network;
 mod now;
 mod remote;
+mod roon;
 mod screen;
 mod settings;
 mod spotify;
 mod stream;
 mod system;
+mod uac2;
 mod update;
 mod web;
 mod wire;
@@ -78,6 +81,7 @@ pub enum Origin {
     Dlna,
     Spotify,
     Local,
+    Uac2,
 }
 
 /// An open stream and everything that belongs to it.
@@ -130,8 +134,12 @@ pub struct App {
     pub playing: Mutex<Option<audio::Playing>>,
     pub control: control::Control,
     pub rescan: AtomicBool,
+    pub release_dac: AtomicBool,
     pub dlna: dlna::Dlna,
     pub spotify: spotify::Spotify,
+    pub uac2: uac2::Uac2,
+    pub naa: naa::HqpNaa,
+    pub roon: roon::RoonBridge,
     pub local: local::Local,
     pub now: now::Now,
     pub screen: screen::Screen,
@@ -158,16 +166,28 @@ impl App {
         }
     }
 
-    /// Gives the DAC to a stream that this device fills itself, unless rooPlayer is playing. `ready` is
-    /// called just before, with `true` if something else had the DAC.
+    /// Immediately stops any active rooNAA stream and releases the USB DAC (bypassing `release_after_s`).
+    /// Used for "last-in wins" handoff to HQPlayer NAA or Roon Bridge.
+    pub fn yield_dac_now(self: &Arc<Self>) {
+        self.local_stop();
+        {
+            let mut now = locked(&self.stream);
+            if let Some(a) = now.as_ref().filter(|a| a.from == Origin::Bridge && a.stream.state() != wire::State::Ended) {
+                self.tell_failed(a.stream.id, "taken_over");
+            }
+            *now = None;
+        }
+        *locked(&self.leaving) = None;
+        self.release_dac.store(true, Ordering::SeqCst);
+    }
+
+    /// Gives the DAC to a stream that this device fills itself (last-in wins, including taking over
+    /// from an active Roo Bridge stream). `ready` is called just before, with `true` if something else had the DAC.
     pub fn begin(self: &Arc<Self>, from: Origin, stream: stream::Stream, bits: u16, rooplayer: bool, ready: impl FnOnce(bool)) -> Result<(), &'static str> {
         let (plan, upsampling) = self.choose(from, rooplayer, &stream.format, 32)?;
         let mut now = locked(&self.stream);
-        if now.as_ref().is_some_and(Active::is_bridge_playing) {
-            return Err("busy");
-        }
         if let Some(a) = now.as_ref().filter(|a| a.from == Origin::Bridge && a.stream.state() != wire::State::Ended) {
-            log!("{from:?}: takes the DAC from rooPlayer, which is paused");
+            log!("{from:?}: takes the DAC from rooPlayer (last-in wins)");
             self.tell_failed(a.stream.id, "taken_over");
         }
         ready(now.as_ref().is_none_or(|a| a.from != from));
@@ -199,6 +219,7 @@ impl App {
             Origin::Dlna => &self.dlna.gain,
             Origin::Spotify => &self.spotify.sink.gain,
             Origin::Local => &self.local.gain,
+            Origin::Uac2 => &self.uac2.gain,
         }
     }
 
@@ -234,6 +255,9 @@ fn main() {
     }));
     let settings = system::load_settings();
     system::apply_leds(settings.leds_off);
+    if settings.dummy_dac {
+        system::apply_dummy_dac(true);
+    }
     if settings.network.jumbo {
         network::load_jumbo_driver();
     }
@@ -251,6 +275,9 @@ fn main() {
         max_mtu,
         dlna: dlna::Dlna::new(settings.dlna.start_volume),
         spotify: Default::default(),
+        uac2: Default::default(),
+        naa: Default::default(),
+        roon: Default::default(),
         local: Default::default(),
         now: Default::default(),
         screen: Default::default(),
@@ -261,6 +288,7 @@ fn main() {
         playing: Mutex::new(None),
         control: control::Control::default(),
         rescan: AtomicBool::new(true),
+        release_dac: AtomicBool::new(false),
         gain: AtomicU32::new(65536),
         xruns: AtomicU64::new(0),
         bad_packets: AtomicU64::new(0),
@@ -283,6 +311,9 @@ fn main() {
     start("dlna-events", Box::new(dlna::upnp::send_events));
     start("dlna-search", Box::new(move |a| dlna::upnp::announce(a, web_port)));
     start("spotify", Box::new(spotify::supervise));
+    start("uac2", Box::new(uac2::supervise));
+    start("naa", Box::new(naa::supervise));
+    start("roon", Box::new(roon::supervise));
     start("local-play", Box::new(local::supervise));
     start("local-watch", Box::new(local::watch));
     start("now", Box::new(now::follow));

@@ -423,6 +423,7 @@ impl App {
             Origin::Dlna | Origin::Local => true,
             // It has its own switch
             Origin::Spotify => settings.spotify.upsampling,
+            Origin::Uac2 => settings.uac2.upsampling,
         };
         let chosen = if wanted { target(&settings, &device, locked(&self.speeds).as_ref(), source) } else { None };
         let Some((target, plan)) = chosen else {
