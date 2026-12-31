@@ -1880,10 +1880,11 @@ dependencies = [
 
 [[package]]
 name = "roona"
-version = "0.6.9"
+version = "0.7.0"
 dependencies = [
  "ab_glyph_rasterizer",
  "bzip2-rs",
+ "crc32fast",
  "flate2",
  "image",
  "libc",

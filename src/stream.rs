@@ -149,6 +149,7 @@ pub struct Stream {
     pub played_at_us: u64,
     pub duplicates: u64,
     pub overflows: u64,
+    pub fec_recovered: u64,
 }
 
 impl Stream {
@@ -175,6 +176,7 @@ impl Stream {
             played_at_us: 0,
             duplicates: 0,
             overflows: 0,
+            fec_recovered: 0,
         }
     }
 
@@ -371,6 +373,94 @@ impl Stream {
         self.announced > self.contiguous
     }
 
+    fn has_range(&self, start: u64, end: u64) -> bool {
+        if end <= self.contiguous {
+            return true;
+        }
+        if start < self.contiguous {
+            return self.islands.first().is_some_and(|&(s, e)| s <= self.contiguous && e >= end);
+        }
+        let idx = self.islands.partition_point(|i| i.1 < end);
+        self.islands.get(idx).is_some_and(|&(s, e)| s <= start && e >= end)
+    }
+
+    fn xor_range_into(&self, start: u64, frames: usize, dst: &mut [u8]) {
+        let fb = self.format.frame_bytes();
+        let total = frames * fb;
+        debug_assert_eq!(dst.len(), total);
+        let mut at = (start % self.cap) as usize * fb;
+        let mut done = 0;
+        while done < total {
+            let n = (total - done).min(self.ring.len() - at);
+            let src = &self.ring[at..at + n];
+            for (d, &s) in dst[done..done + n].iter_mut().zip(src.iter()) {
+                *d ^= s;
+            }
+            done += n;
+            at = 0;
+        }
+    }
+
+    /// Zero-RTT single-packet XOR Forward Error Correction recovery using frames already stored
+    /// in the ring buffer. Returns `true` if a missing packet was reconstructed and inserted.
+    pub fn recover_fec(
+        &mut self,
+        base_offset: u64,
+        group_count: u8,
+        payload: &[u8],
+        scratch: &mut Vec<u8>,
+    ) -> bool {
+        if !(2..=16).contains(&group_count) || payload.len() < 4 {
+            return false;
+        }
+        let frames_per_pkt = u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]) as u64;
+        let fb = self.format.frame_bytes();
+        let pkt_bytes = (frames_per_pkt as usize).saturating_mul(fb);
+        if frames_per_pkt == 0 || payload.len() != 4 + pkt_bytes {
+            return false;
+        }
+        let group_end = base_offset.saturating_add(frames_per_pkt * group_count as u64);
+        // If all frames in this group are already behind `contiguous`, or outside the ring window
+        // (would overlap already-overwritten slots), we cannot/need not recover.
+        if group_end <= self.contiguous || group_end > self.read.saturating_add(self.cap) {
+            return false;
+        }
+        let newest = self.announced.max(self.contiguous);
+        if newest.saturating_sub(base_offset) >= self.cap {
+            return false;
+        }
+        let mut missing_idx: Option<u8> = None;
+        for i in 0..group_count {
+            let s = base_offset + frames_per_pkt * i as u64;
+            let e = s + frames_per_pkt;
+            if !self.has_range(s, e) {
+                if missing_idx.is_some() {
+                    return false; // 2+ packets missing in this group -> fall back to ARQ resend
+                }
+                missing_idx = Some(i);
+            }
+        }
+        let Some(miss_i) = missing_idx else {
+            return false;
+        };
+        let miss_start = base_offset + frames_per_pkt * miss_i as u64;
+        if miss_start < self.read {
+            return false;
+        }
+        scratch.clear();
+        scratch.extend_from_slice(&payload[4..]);
+        for i in 0..group_count {
+            if i == miss_i {
+                continue;
+            }
+            let s = base_offset + frames_per_pkt * i as u64;
+            self.xor_range_into(s, frames_per_pkt as usize, scratch);
+        }
+        self.insert(miss_start, scratch);
+        self.fec_recovered += 1;
+        true
+    }
+
     pub fn missing(&self) -> Vec<(u64, u32)> {
         let mut out = Vec::new();
         let mut from = self.contiguous;
@@ -560,5 +650,42 @@ mod tests {
             assert_eq!(s.pull(&mut out), 1001);
             assert!(out == data[1001 * fb..2002 * fb]);
         }
+    }
+
+    #[test]
+    fn fec_recovers_any_single_dropped_packet_zero_rtt() {
+        let mut s = Stream::new(1, FMT, 1000, 10);
+        let k: u8 = 8;
+        let fpp: u64 = 20;
+        let fb = FMT.frame_bytes();
+        let pkt_bytes = fpp as usize * fb;
+        let pkts: Vec<Vec<u8>> = (0..k as u64).map(|i| data(i * fpp, fpp)).collect();
+
+        // Build FEC payload: [fpp u32 BE][XOR of all k packets]
+        let mut fec = Vec::with_capacity(4 + pkt_bytes);
+        fec.extend_from_slice(&(fpp as u32).to_be_bytes());
+        fec.resize(4 + pkt_bytes, 0);
+        for p in &pkts {
+            for (d, &b) in fec[4..].iter_mut().zip(p.iter()) {
+                *d ^= b;
+            }
+        }
+
+        // Drop packet #3 out of 0..8
+        for (i, p) in pkts.iter().enumerate() {
+            if i != 3 {
+                s.insert(i as u64 * fpp, p);
+            }
+        }
+        assert_eq!(s.missing(), vec![(3 * fpp, fpp as u32)]);
+        let mut scratch = Vec::new();
+        assert!(s.recover_fec(0, k, &fec, &mut scratch));
+        assert_eq!(s.fec_recovered, 1);
+        assert!(s.missing().is_empty());
+        assert_eq!(s.contiguous(), k as u64 * fpp);
+
+        let mut out = vec![0u8; k as usize * pkt_bytes];
+        assert_eq!(s.pull(&mut out), k as u64 * fpp);
+        assert_eq!(out, data(0, k as u64 * fpp));
     }
 }

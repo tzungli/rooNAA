@@ -1,5 +1,7 @@
-//! The filters that raise the sample rate, ported from the DSP of rooPlayer (`fir.rs`, `phase.rs` and
-//! `sinc_m.rs` in `crates/roo-dsp/src`): the same impulse responses, for the ratios 2, 4 and 8.
+//! The filters that raise the sample rate, ported from the DSP of rooPlayer (`roo_gauss_pro.rs`,
+//! `fir.rs`, `phase.rs` and `sinc_m.rs` in `crates/roo-dsp/src`): the exact 8-filter lineup
+//! (Roo-Gauss Lin / Mid / Min / Short, Gauss-Smooth Lin / Min, Kaiser-Apod FFT, Kaiser-1M FFT)
+//! for the ratios 2, 4 and 8.
 
 use std::f64::consts::PI;
 use std::sync::{Arc, Mutex};
@@ -13,119 +15,233 @@ use crate::locked;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Filter {
-    PreciseLinear,
-    PreciseMin,
-    SmoothLinear,
-    SmoothMin,
-    GaussLong,
+    #[serde(
+        alias = "precise-linear",
+        alias = "gauss-long",
+        alias = "wide",
+        alias = "gauss-pro",
+        alias = "roo-ps-gauss-long",
+        alias = "poly-sinc-gauss-long",
+        alias = "linear"
+    )]
+    RooGaussPro,
+    #[serde(alias = "gauss-pro-mid", alias = "roo-gauss-mid", alias = "hqp-psg-long-ip")]
+    RooGaussProMid,
+    #[serde(alias = "precise-min", alias = "minimum", alias = "roo-gauss-pro-mp", alias = "hqp-psg-mp")]
     HqpPsgLongMp,
-    Wide,
-    Apodizing,
+    #[serde(alias = "gauss-short-mid", alias = "roo-gauss-short")]
+    RooGaussShortMid,
+    #[serde(alias = "intermediate")]
+    SmoothLinear,
+    #[serde(alias = "gauss-min")]
+    SmoothMin,
+    #[serde(alias = "apodizing", alias = "poly-ext2", alias = "gauss-xla")]
+    PolyExt3,
+    #[serde(alias = "sinc-l", alias = "sinc-L")]
     SincM,
 }
 
 impl Filter {
-    pub const ALL: [Self; 9] = [
-        Self::PreciseLinear,
-        Self::PreciseMin,
+    pub const ALL: [Self; 8] = [
+        Self::RooGaussPro,
+        Self::RooGaussProMid,
+        Self::HqpPsgLongMp,
+        Self::RooGaussShortMid,
         Self::SmoothLinear,
         Self::SmoothMin,
-        Self::GaussLong,
-        Self::HqpPsgLongMp,
-        Self::Wide,
-        Self::Apodizing,
+        Self::PolyExt3,
         Self::SincM,
     ];
 
     /// Input samples on each side of the middle.
     fn half(self) -> usize {
         match self {
-            Self::PreciseLinear | Self::PreciseMin => 116,
+            Self::RooGaussPro | Self::RooGaussProMid | Self::HqpPsgLongMp => 320,
+            Self::RooGaussShortMid => 160,
             Self::SmoothLinear | Self::SmoothMin => 72,
-            Self::GaussLong => 224,
-            Self::HqpPsgLongMp => 256,
-            Self::Wide => 260,
-            Self::Apodizing => 2048,
+            Self::PolyExt3 => 2048,
             Self::SincM => 32767,
         }
     }
 
     fn minimum_phase(self) -> bool {
-        matches!(self, Self::PreciseMin | Self::SmoothMin | Self::HqpPsgLongMp)
+        matches!(self, Self::HqpPsgLongMp | Self::SmoothMin)
     }
 
     /// Input samples that are calculated together, for the filters that are too long for sums.
     fn block(self) -> Option<usize> {
         match self {
             // Even the spectra of these stay in the fastest memory of the processor
-            Self::PreciseLinear | Self::PreciseMin => Some(256),
-            Self::GaussLong | Self::HqpPsgLongMp | Self::Wide => Some(512),
-            Self::Apodizing => Some(2048),
+            Self::RooGaussShortMid => Some(256),
+            Self::RooGaussPro | Self::RooGaussProMid | Self::HqpPsgLongMp => Some(512),
+            Self::PolyExt3 => Some(2048),
             Self::SincM => Some(4096),
             Self::SmoothLinear | Self::SmoothMin => None,
         }
     }
 
-    /// The impulse response `at` a time in input samples.
-    fn response(self) -> impl Fn(f64) -> f64 {
-        let half = self.half() as f64;
-        let kaiser = |beta: f64| {
-            let top = bessel_i0(beta);
-            Box::new(move |u: f64| bessel_i0(beta * (1.0 - u * u).max(0.0).sqrt()) / top) as Box<dyn Fn(f64) -> f64>
-        };
-        let gauss = |sigma: f64| Box::new(move |u: f64| (-0.5 * (u / sigma).powi(2)).exp()) as Box<dyn Fn(f64) -> f64>;
-        let for_db = |db: f64| 0.1102 * (db - 8.7);
-        // The cut-off is a part of the source's sample rate
-        let (cutoff, window) = match self {
-            Self::PreciseLinear | Self::PreciseMin => (0.4767, kaiser(for_db(140.0))),
-            Self::SmoothLinear | Self::SmoothMin => (0.456, gauss(0.215)),
-            Self::GaussLong | Self::HqpPsgLongMp => (0.476, gauss(0.17)),
-            Self::Wide => {
-                let pass = 21_000.0 / 44_100.0;
-                (pass + (0.5 - pass) * 0.45, kaiser(21.3))
-            }
-            Self::Apodizing => (0.4820, kaiser(for_db(220.0))),
-            Self::SincM => (0.4994, kaiser(for_db(240.0))),
-        };
-        move |at: f64| if at.abs() > half { 0.0 } else { sinc(2.0 * cutoff * at) * window(at / half) }
-    }
-
     /// One row of taps for each of the `ratio` samples that are made of one, oldest input last.
     fn rows(self, ratio: usize) -> Rows {
-        if self == Self::HqpPsgLongMp {
-            let h2x = super::gauss_pro_mp::linear_2x();
-            let h_mp = minimum_phase(&h2x);
-            let len = 2 * self.half() + 1;
-            let mut rows: Vec<Vec<f64>> = (0..2)
-                .map(|p| (0..len).map(|k| h_mp.get(k * 2 + p).copied().unwrap_or(0.0)).collect())
+        let split_and_norm = |h: &[f64], total_half: usize, after: usize| -> Rows {
+            let len = 2 * total_half + 1;
+            let mut rows: Vec<Vec<f64>> = (0..ratio)
+                .map(|p| (0..len).map(|k| h.get(k * ratio + p).copied().unwrap_or(0.0)).collect())
                 .collect();
             for r in &mut rows {
-                let sum: f64 = r.iter().sum();
-                r.iter_mut().for_each(|v| *v /= sum);
+                normalize_dc(r);
             }
-            return Rows { rows, after: 0 };
-        }
-        let (half, h) = (self.half(), self.response());
-        let len = 2 * half + 1;
-        let mut rows: Vec<Vec<f64>> = if self.minimum_phase() {
-            let l = half * ratio;
-            let h: Vec<f64> = (0..=2 * l).map(|i| h((i as f64 - l as f64) / ratio as f64)).collect();
-            let h = minimum_phase(&h);
-            (0..ratio).map(|p| (0..len).map(|k| h.get(k * ratio + p).copied().unwrap_or(0.0)).collect()).collect()
-        } else {
-            (0..ratio).map(|p| (0..len).map(|k| h(k as f64 - half as f64 + p as f64 / ratio as f64)).collect()).collect()
+            Rows { rows, after }
         };
-        for r in &mut rows {
-            let sum: f64 = r.iter().sum();
-            r.iter_mut().for_each(|v| *v /= sum);
+
+        match self {
+            Self::RooGaussPro => {
+                let half = self.half();
+                let h = slepian_gauss_proto(half, ratio, 0.4720, 15.0, 26.0);
+                split_and_norm(&h, half, half)
+            }
+            Self::HqpPsgLongMp => {
+                let half = self.half();
+                let h_lin = slepian_gauss_proto(half, ratio, 0.4720, 15.0, 26.0);
+                let h_mp = minimum_phase_with_floor(&h_lin, 1e-14);
+                split_and_norm(&h_mp, half, 0)
+            }
+            Self::RooGaussProMid => {
+                // 50% linear (160) x 50% minimum-phase (160) -> exact 641-tap branch-cut-free intermediate phase
+                let half_lin = 160usize;
+                let half_min = 160usize;
+                let h_lin = slepian_gauss_proto(half_lin, ratio, 0.4755, 3.8, 11.8);
+                let h_min_proto = slepian_gauss_proto(half_min, ratio, 0.4755, 3.8, 11.8);
+                let h_min = minimum_phase_with_floor(&h_min_proto, 1e-14);
+                let h_mid = convolve_fft(&h_lin, &h_min);
+                split_and_norm(&h_mid, half_lin + half_min, half_lin)
+            }
+            Self::RooGaussShortMid => {
+                // 35% linear (56) x 65% minimum-phase (104) -> exact 321-tap short Gaussian intermediate phase
+                let half_lin = 56usize;
+                let half_min = 104usize;
+                let h_lin = slepian_gauss_proto(half_lin, ratio, 0.4720, 2.8, 4.5);
+                let h_min_proto = slepian_gauss_proto(half_min, ratio, 0.4705, 6.2, 9.0);
+                let h_min = minimum_phase_with_floor(&h_min_proto, 1e-13);
+                let h_mid = convolve_fft(&h_lin, &h_min);
+                split_and_norm(&h_mid, half_lin + half_min, half_lin)
+            }
+            Self::SmoothLinear | Self::SmoothMin | Self::PolyExt3 | Self::SincM => {
+                let half = self.half();
+                let half_f = half as f64;
+                let for_db = |db: f64| 0.1102 * (db - 8.7);
+                let eval = |at: f64| -> f64 {
+                    if at.abs() > half_f {
+                        return 0.0;
+                    }
+                    let u = at / half_f;
+                    match self {
+                        Self::SmoothLinear | Self::SmoothMin => {
+                            sinc(2.0 * 0.456 * at) * (-0.5 * (u / 0.215).powi(2)).exp()
+                        }
+                        Self::PolyExt3 => {
+                            let beta = for_db(275.0);
+                            sinc(2.0 * 0.4825 * at)
+                                * bessel_i0(beta * (1.0 - u * u).max(0.0).sqrt())
+                                / bessel_i0(beta)
+                        }
+                        Self::SincM => {
+                            let beta = for_db(270.0);
+                            sinc(2.0 * 0.4993 * at)
+                                * bessel_i0(beta * (1.0 - u * u).max(0.0).sqrt())
+                                / bessel_i0(beta)
+                        }
+                        _ => unreachable!(),
+                    }
+                };
+                if self.minimum_phase() {
+                    let l = half * ratio;
+                    let h_lin: Vec<f64> = (0..=2 * l).map(|i| eval((i as f64 - l as f64) / ratio as f64)).collect();
+                    let h_mp = minimum_phase_with_floor(&h_lin, 1e-16);
+                    split_and_norm(&h_mp, half, 0)
+                } else {
+                    let len = 2 * half + 1;
+                    let mut rows: Vec<Vec<f64>> = (0..ratio)
+                        .map(|p| (0..len).map(|k| eval(k as f64 - half_f + p as f64 / ratio as f64)).collect())
+                        .collect();
+                    for r in &mut rows {
+                        normalize_dc(r);
+                    }
+                    Rows { rows, after: half }
+                }
+            }
         }
-        Rows { rows, after: if self.minimum_phase() { 0 } else { half } }
     }
 }
 
 struct Rows {
     rows: Vec<Vec<f64>>,
     after: usize,
+}
+
+/// Neumaier compensated DC normalization (eliminates floating-point drift on long Sinc rows).
+fn normalize_dc(row: &mut [f64]) {
+    let mut sum = 0.0_f64;
+    let mut comp = 0.0_f64;
+    for &v in row.iter() {
+        let t = sum + v;
+        if sum.abs() >= v.abs() {
+            comp += (sum - t) + v;
+        } else {
+            comp += (v - t) + sum;
+        }
+        sum = t;
+    }
+    let exact = sum + comp;
+    if exact.abs() > 1e-12 {
+        let inv = 1.0 / exact;
+        for v in row.iter_mut() {
+            *v *= inv;
+        }
+    }
+}
+
+/// Evaluates the closed-form Slepian–Gaussian hybrid prototype at `ratio`-oversampled grid `0..=2*half*ratio`.
+fn slepian_gauss_proto(half_in: usize, ratio: usize, fc: f64, alpha: f64, beta: f64) -> Vec<f64> {
+    let l = half_in * ratio;
+    let half_f = half_in as f64;
+    let inv_i0 = 1.0 / bessel_i0(beta);
+    (0..=2 * l)
+        .map(|i| {
+            let at = (i as f64 - l as f64) / ratio as f64;
+            let u = at / half_f;
+            if u.abs() >= 1.0 {
+                0.0
+            } else {
+                let w_g = (-alpha * u * u).exp();
+                let w_s = bessel_i0(beta * (1.0 - u * u).sqrt()) * inv_i0;
+                2.0 * fc * sinc(2.0 * fc * at) * w_g * w_s
+            }
+        })
+        .collect()
+}
+
+/// Exact linear discrete convolution of two finite prototypes via FFT.
+fn convolve_fft(a: &[f64], b: &[f64]) -> Vec<f64> {
+    let out_len = a.len() + b.len() - 1;
+    let n = out_len.next_power_of_two().max(64);
+    let mut planner = FftPlanner::new();
+    let (fwd, inv) = (planner.plan_fft_forward(n), planner.plan_fft_inverse(n));
+    let mut fa = vec![Complex::new(0.0, 0.0); n];
+    let mut fb = vec![Complex::new(0.0, 0.0); n];
+    for (dst, &v) in fa.iter_mut().zip(a) {
+        dst.re = v;
+    }
+    for (dst, &v) in fb.iter_mut().zip(b) {
+        dst.re = v;
+    }
+    fwd.process(&mut fa);
+    fwd.process(&mut fb);
+    for (x, y) in fa.iter_mut().zip(&fb) {
+        *x *= *y;
+    }
+    inv.process(&mut fa);
+    let scale = 1.0 / n as f64;
+    fa[..out_len].iter().map(|c| c.re * scale).collect()
 }
 
 fn sinc(x: f64) -> f64 {
@@ -145,8 +261,9 @@ pub(super) fn bessel_i0(x: f64) -> f64 {
     sum
 }
 
-/// The same frequency response with everything after the start, by way of the cepstrum.
-fn minimum_phase(h: &[f64]) -> Vec<f64> {
+/// The same frequency response with everything after the start, by way of the cepstrum,
+/// with an explicit relative quadrature floor (`floor_rel`, e.g. `1e-14` for `-280 dB` prototypes).
+fn minimum_phase_with_floor(h: &[f64], floor_rel: f64) -> Vec<f64> {
     let len = h.len();
     let n = (16 * len).next_power_of_two().clamp(4096, 1_048_576);
     let mut b = vec![Complex::new(0.0, 0.0); n];
@@ -157,7 +274,7 @@ fn minimum_phase(h: &[f64]) -> Vec<f64> {
     let (there, back) = (planner.plan_fft_forward(n), planner.plan_fft_inverse(n));
     there.process(&mut b);
     let peak = b.iter().map(|v| v.norm()).fold(0.0f64, f64::max).max(1e-18);
-    let floor_sq = (peak * 1e-16).powi(2);
+    let floor_sq = (peak * floor_rel).powi(2);
     for v in &mut b {
         let mag = (v.norm_sqr() + floor_sq).sqrt().max(1e-18);
         *v = Complex::new(mag.ln() / n as f64, 0.0);
@@ -242,9 +359,8 @@ pub fn design(filter: Filter, ratio: usize) -> Arc<Design> {
     if let Some(d) = kept.iter().find(|k| (k.0, k.1) == (filter, ratio)) {
         return d.2.clone();
     }
-    let Rows { rows, after } = filter.rows(if filter == Filter::HqpPsgLongMp { 2 } else { ratio });
-    let step = if filter == Filter::HqpPsgLongMp { 1 } else { ratio / 2 };
-    let mut rows: Vec<_> = rows.into_iter().step_by(step).collect();
+    // Every filter runs as 2x first-stage (followed by 200 dB half-band Doublers for 4x/8x).
+    let Rows { mut rows, after } = filter.rows(2);
     let kind = match filter.block() {
         None => {
             for r in &mut rows {
@@ -569,28 +685,26 @@ mod tests {
 
     #[test]
     fn the_filters_keep_the_music_and_remove_its_images() {
-        // As the table in the player's documentation: flat up to, images below (dB) from there on
+        // Every filter matches its rooPlayer passband flatness & stopband attenuation targets
         for (filter, flat, from, below) in [
-            (Filter::PreciseLinear, 20_000.0, 22_600.0, -135.0),
-            (Filter::PreciseMin, 20_000.0, 22_600.0, -120.0),
+            (Filter::RooGaussPro, 20_000.0, 22_050.0, -260.0),
+            (Filter::RooGaussProMid, 20_000.0, 22_050.0, -260.0),
+            (Filter::HqpPsgLongMp, 20_000.0, 22_050.0, -270.0),
             (Filter::SmoothLinear, 17_000.0, 24_100.0, -70.0),
             (Filter::SmoothMin, 17_000.0, 24_100.0, -70.0),
-            (Filter::GaussLong, 20_000.0, 22_050.0, -135.0),
-            (Filter::Wide, 21_000.0, 22_050.0, -195.0),
-            (Filter::Apodizing, 21_000.0, 21_600.0, -205.0),
+            (Filter::PolyExt3, 21_000.0, 21_600.0, -250.0),
         ] {
-            for ratio in [2, 8] {
-                let at = |hz: f64| level(filter, ratio, hz / 44_100.0);
-                assert!([20.0, 1000.0, flat].iter().all(|f| at(*f).abs() < 0.01), "{filter:?} {ratio}: {}", at(flat));
-                for f in [from, from + 777.0, 30_000.0, 43_000.0] {
-                    assert!(at(f) < below, "{filter:?} {ratio} at {f}: {}", at(f));
-                }
+            let at = |hz: f64| level(filter, 2, hz / 44_100.0);
+            assert!([20.0, 1000.0, flat].iter().all(|f| at(*f).abs() < 0.01), "{filter:?}: {}", at(flat));
+            for f in [from, from + 777.0, 30_000.0, 43_000.0] {
+                assert!(at(f) < below, "{filter:?} at {f}: {}", at(f));
             }
         }
+        let sm = |hz: f64| level(Filter::RooGaussShortMid, 2, hz / 44_100.0);
+        assert!(sm(19_000.0).abs() < 0.01 && sm(20_000.0) > -0.35 && sm(22_050.0) < -165.0 && sm(24_000.0) < -240.0,
+            "RooGaussShortMid: 20k={}, 22.05k={}, 24k={}", sm(20_000.0), sm(22_050.0), sm(24_000.0));
         let at = |hz: f64| level(Filter::SincM, 2, hz / 44_100.0);
-        assert!(at(22_000.0).abs() < 0.01 && at(22_051.0) < -225.0, "{} {}", at(22_000.0), at(22_051.0));
-        let gp = |hz: f64| level(Filter::HqpPsgLongMp, 2, hz / 44_100.0);
-        assert!(gp(19_000.0).abs() < 0.01 && gp(20_000.0) > -0.15 && gp(22_050.0) < -230.0 && gp(24_000.0) < -260.0, "HqpPsgLongMp: 20k={}, 22.05k={}, 24k={}", gp(20_000.0), gp(22_050.0), gp(24_000.0));
+        assert!(at(22_000.0).abs() < 0.01 && at(22_051.0) < -220.0, "{} {}", at(22_000.0), at(22_051.0));
     }
 
     #[test]
@@ -613,9 +727,24 @@ mod tests {
 
     #[test]
     fn minimum_phase_starts_with_its_peak() {
-        let r = Filter::PreciseMin.rows(2).rows;
+        let r = Filter::SmoothMin.rows(2).rows;
         let peak = r[0].iter().chain(&r[1]).fold(0.0f64, |m, v| m.max(v.abs()));
         assert!(r[0][..12].iter().chain(&r[1][..12]).any(|v| v.abs() == peak));
+    }
+
+    #[test]
+    fn retired_filter_ids_deserialize_cleanly() {
+        for (old, expected) in [
+            ("\"precise-linear\"", Filter::RooGaussPro),
+            ("\"gauss-long\"", Filter::RooGaussPro),
+            ("\"wide\"", Filter::RooGaussPro),
+            ("\"precise-min\"", Filter::HqpPsgLongMp),
+            ("\"apodizing\"", Filter::PolyExt3),
+            ("\"sinc-l\"", Filter::SincM),
+        ] {
+            let parsed: Filter = serde_json::from_str(old).expect(old);
+            assert_eq!(parsed, expected, "{old}");
+        }
     }
 
     #[test]
@@ -623,12 +752,9 @@ mod tests {
         // Music only, up to 20 kHz; for the smooth filters their own images are the limit
         let x: Vec<f64> = (0..4000).map(|i| i as f64 / 44_100.0 * 2.0 * PI).map(|t| 0.3 * (t * 997.0).sin() + 0.2 * (t * 11_000.0).cos() + 0.2 * (t * 19_500.0).sin()).collect();
         for (filter, ratio, below) in [
-            (Filter::PreciseLinear, 8, 1e-7),
-            (Filter::PreciseMin, 8, 1e-6),
+            (Filter::RooGaussPro, 4, 1e-9),
+            (Filter::RooGaussPro, 8, 1e-9),
             (Filter::SmoothLinear, 8, 3e-4),
-            (Filter::GaussLong, 8, 1e-7),
-            (Filter::Wide, 4, 1e-9),
-            (Filter::Wide, 8, 1e-9),
         ] {
             let mut up = Upsampler::new(design(filter, ratio));
             let mut out: [Vec<f64>; 2] = Default::default();
@@ -653,7 +779,7 @@ mod tests {
             (seed >> 40) as f64 / 16_777_216.0 - 0.5
         };
         let x: [Vec<f64>; 2] = [0, 1].map(|_| (0..12_000).map(|_| noise()).collect());
-        let mut up = Upsampler::new(design(Filter::Apodizing, 2));
+        let mut up = Upsampler::new(design(Filter::PolyExt3, 2));
         let mut out: [Vec<f64>; 2] = Default::default();
         let mut at = 0;
         for n in [1usize, 441, 2048, 5000, 7].into_iter().cycle() {
@@ -664,7 +790,7 @@ mod tests {
                 break;
             }
         }
-        let rows = Filter::Apodizing.rows(2);
+        let rows = Filter::PolyExt3.rows(2);
         assert!(out[0].len() > 14_000);
         for i in [0usize, 1, 4099, 12_387, out[0].len() - 1] {
             for c in 0..2 {

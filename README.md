@@ -16,9 +16,9 @@
 
 </div>
 
-- **四種音源＋獨立專輯庫**：[rooPlayer](https://github.com/tzungli/roop2) 的 Roo Bridge、**獨立專輯庫與音樂資料夾管理**（封面牆＋分頁＋搜尋、USB 外接碟、NAS SMB 自動探索掛載）、DLNA／UPnP，以及 Spotify Connect。
-- **Diretta 風格極淨微封包傳輸**：支援 `50–500 µs`（`2–20 kHz`）單微封包 Cycle Time 調諧、有線網卡硬體**一包一喚醒（1-packet-per-IRQ）**、**一鍵自動尋找最佳週期（Auto Calibration）**與 **`nohz_full` 核心完全隔離**。
-- **樹莓派 9 款旗艦升頻濾波器**（預設關閉）：內含全新 **高斯・最小相位（`-237.3 dB` 抑鏡、零前振鈴）** 與 4 款 DSD 調變器（最高 PCM 384 kHz / DSD512，預設餘量 `−3 dB` 高電平零壓縮）。
+- **六大音源常駐並存（後來先播）＋獨立專輯庫**：[rooPlayer](https://github.com/tzungli/roop2) 的 Roo Bridge、**HQPlayer NAA**（原樣直通 DAC）、**Roon Bridge**、**獨立專輯庫與音樂資料夾管理**（封面牆＋分頁＋搜尋、USB 外接碟、NAS SMB 自動探索掛載）、DLNA／UPnP，以及 Spotify Connect；無須手動切換模式，後來播放者自動接手 DAC。
+- **Diretta 風格極淨微封包傳輸＋Roo Bridge v1 抗掉包優化**：支援 `50–500 µs`（`2–20 kHz`）單微封包 Cycle Time 調諧、有線網卡硬體**一包一喚醒（1-packet-per-IRQ）**、**一鍵自動尋找最佳週期（Auto Calibration）**、**`nohz_full` 核心完全隔離**，並升級 ARMv8 硬體 CRC-32、單次取鎖收包、DSCP EF QoS 與可選 1-of-8 XOR FEC 0-RTT 抗掉包。
+- **樹莓派 8 款黃金陣容升頻濾波器**（預設關閉）：完整移植 rooPlayer v0.4.1 全線旗艦濾波器，含原創 **高斯精粹（線性／中間／最小，Nyquist `-280 ~ -317.5 dB`）** 與 **高斯短階・中間**，搭配 4 款 DSD 調變器（最高 PCM 384 kHz / DSD512，預設餘量 `−3 dB` 高電平零壓縮）。
 - **用網頁設定**：手機或電腦都能操作，不必接鍵盤與螢幕。
 - **可以直接拔電**：系統在記憶體中執行，記憶卡平常是唯讀。
 
@@ -88,7 +88,9 @@ flowchart LR
 
 | 音源 | 說明 |
 | --- | --- |
-| Roo Bridge | 接收 rooPlayer 送來的 PCM 與 DSD，原樣輸出。升頻與音效在 rooPlayer 設定。需要 [rooPlayer 0.3.9](https://github.com/tzungli/roop2/releases/latest) 以上版本 |
+| Roo Bridge | 接收 rooPlayer 送來的 PCM 與 DSD，原樣輸出。升頻與音效在 rooPlayer 設定。需要 [rooPlayer 0.3.9](https://github.com/tzungli/roop2/releases/latest) 以上版本（搭配 0.4.1+ 支援硬體 CRC-32、DSCP EF、s24le3 與可選 XOR FEC） |
+| HQPlayer NAA（常駐並存） | 作為 HQPlayer Network Audio Adapter 接收端，跳過所有本機音訊處理原樣直出 USB DAC；與其他音源常駐並存並採「後來先播」自動交接 |
+| Roon Bridge（常駐並存） | 作為 Roon Ready / Roon Bridge 端點接收 Roon 串流；與其他音源常駐並存並採「後來先播」自動交接 |
 | 音樂播放與專輯庫 | 建立專屬**專輯庫封面牆**（含分頁、小／中／大封面與搜尋），或於「音樂資料夾管理」直接瀏覽 **USB 隨身碟／外接硬碟**與 **NAS（SMB）共用資料夾**，依內嵌 `Disc / Track` 編號排序並無縫播放，支援 FLAC、WAV、AIFF、ALAC、MP3、AAC、OGG、DSF、DFF |
 | DLNA／UPnP | 支援 FLAC、WAV、AIFF、ALAC、MP3、AAC、Vorbis、DSF、DFF |
 | Spotify Connect（預設關閉） | 需要 Spotify Premium，並自行準備 Spotify 的 Soloist 程式與 API 金鑰，見[設定步驟](#開啟-spotify-connect) |
@@ -151,19 +153,18 @@ flowchart LR
 
 - PCM 最高到 384 kHz，DSD 最高到 DSD512，預設音量餘量 `−3 dB`（高電平 100% 無壓縮線性運作），跨家族（48 kHz → 44.1 kHz 家族 DSD）第二級濾波器已升級至 48-tap / β=16.5。
 - 用於音樂播放（專輯庫／USB／NAS／本機資料夾）、DLNA 與 Spotify Connect。Spotify Connect 要在「音源」分頁另外開啟；rooPlayer 的音訊不在樹莓派升頻。
-- 內建 **9 款數位升頻濾波器**（含全新旗艦「**高斯・最小相位**」），針對樹莓派 4 採 2× FFT 分段捲積＋多級半帶倍頻架構最佳化：
+- 內建 **8 款黃金陣容數位升頻濾波器**（完整移植自 rooPlayer v0.4.1），針對樹莓派 4 採 2× FFT 分段捲積＋多級半帶倍頻架構最佳化：
 
 | 濾波器 | 20 kHz | 22.05 kHz (Nyquist) | 24 kHz | 相位與特性 |
 | :--- | :---: | :---: | :---: | :--- |
-| **精準・線性相位** | `0.000 dB` | `-142.8 dB` | `-150.5 dB` | 線性相位，中性透明（預設） |
-| **精準・最小相位** | `0.000 dB` | `-142.8 dB` | `-150.8 dB` | 最小相位，升級 1M 點倒頻譜分解 |
-| **平滑・線性相位** | `-4.502 dB` | `-100.4 dB` | `-152.7 dB` | 線性相位，短振鈴、高頻柔和圓潤 |
-| **平滑・最小相位** | `-4.503 dB` | `-100.4 dB` | `-151.5 dB` | 最小相位，超短前振鈴類比韻味 |
-| **高斯・長階** | `0.000 dB` | `-166.6 dB` | `-210.1 dB` | 線性相位，寬鬆立體全能首選 |
-| **高斯・最小相位（新增）** | `-0.088 dB` | **`-237.3 dB`** | **`-296.8 dB`** | **最小相位切趾，零前振鈴、CPU 同高斯長階** |
-| **精準・寬頻** | `0.000 dB` | `-207.8 dB` | `-216.1 dB` | 線性相位，21 kHz 寬頻延伸 |
-| **切趾・陡降** | `0.000 dB` | `-245.5 dB` | `-250.8 dB` | 線性相位，220 dB 深度切趾磚牆 |
-| **百萬階 Sinc** | `0.000 dB` | `-227.3 dB` | `-228.8 dB` | 線性相位，240 dB 阻帶、22 kHz 完整頻寬 |
+| **高斯精粹・線性** | `0.000 dB` | **`-303.0 dB`** | `-310+ dB` | 線性相位，超深抑鏡全能旗艦（預設） |
+| **高斯精粹・中間** | `0.000 dB` | **`-317.5 dB`** | `-310+ dB` | 50/50 頻譜分解中間相位，極短前振鈴（`0.215 ms`） |
+| **高斯精粹・最小** | `-0.08 dB` | **`-280.0 dB`** | `-300+ dB` | 最小相位切趾，零前振鈴、高頻清澈自然 |
+| **高斯短階・中間** | `-0.211 dB` | `-170.4 dB` | `-220+ dB` | 321 階 35/65 微中間相位，黑膠溫潤立體與極低 CPU |
+| **柔順緩降・線性** | `-4.502 dB` | `-100.4 dB` | `-152.7 dB` | 145 階線性相位，短振鈴、高頻柔和圓潤 |
+| **柔順緩降・最小** | `-4.503 dB` | `-100.4 dB` | `-151.5 dB` | 145 階最小相位，超短前振鈴類比韻味 |
+| **深度切趾・長階** | `0.000 dB` | **`-289.3 dB`** | `-290+ dB` | 線性相位，深度切趾長階磚牆 |
+| **百萬階・磚牆** | `0.000 dB` | **`-280.5 dB`** | `-304.9 dB` | 線性相位，極致陡降 22 kHz 完整頻寬 |
 
 - 樹莓派能跑到哪個規格，取決於選擇的組合。請先按「測試這台樹莓派的速度」，跑不動的組合會標示出來。
 
@@ -223,7 +224,7 @@ Soloist 每一版都有使用期限，到期後要下載新版再上傳，網頁
 - `src/`：接收端程式與網頁伺服器。`web/index.html`：設定網頁。
 - `src/dlna/`：DLNA 播放。`upnp.rs` 是搜尋、描述、指令與事件；`mod.rs` 是播放與換曲；`http.rs`、`decode.rs`、`dsd.rs` 是讀檔與解碼（Symphonia，MPL-2.0）。
 - `src/local/`：音樂播放與獨立專輯庫。`storage.rs` 負責 USB 唯讀自動掛載／安全退出、SMB/CIFS 掛載、區網掃描與純 Rust SMB2/3 共享清單查詢；`library.rs` 負責專輯庫索引、封面壓縮快取與搜尋；`tags.rs` 負責快速讀取內嵌 `Disc / Track` 與自然檔名排序；`mod.rs` 負責播放佇列、無縫換曲與瀏覽器邊傳邊播串流。
-- `src/dsp/`：把 44.1 到 96 kHz 的 PCM 升頻成 PCM（到 384 kHz）或 DSD（到 DSD512），預設關閉。只用於 rooPlayer 以外的來源，rooPlayer 的音訊一律原樣輸出。`filter.rs` 與 `gauss_pro_mp.rs` 是 9 款升頻濾波器，`modulator.rs` 是 DSD 調變器，`speed.rs` 是網頁上的速度測試，都移植自 rooPlayer 的 `roo-dsp`；`mod.rs` 決定輸出格式並接進播放流程。
+- `src/dsp/`：把 44.1 到 96 kHz 的 PCM 升頻成 PCM（到 384 kHz）或 DSD（到 DSD512），預設關閉。只用於 rooPlayer 以外的來源，rooPlayer 與 HQPlayer NAA 的音訊一律原樣輸出。`filter.rs` 是 8 款黃金陣容升頻濾波器，`modulator.rs` 是 DSD 調變器，`speed.rs` 是網頁上的速度測試，都移植自 rooPlayer 的 `roo-dsp`；`mod.rs` 決定輸出格式並接進播放流程。
 - `src/dsp/cut.rs`：升頻成 DSD 時，暫停與停止的淡入淡出。DSD 不能調音量，所以把那一小段重新調變，再找兩邊累計值相同的位置接回去。PCM 的淡入淡出在 `src/stream.rs`；原生 DSD 與 DoP 不處理。
 - `src/network.rs`：Jumbo Frame 的網路驅動與 Wi-Fi，都預設關閉，關閉時不載入任何東西。
 - `extras/`：這兩項功能用到的檔案，包在主程式裡，所以網頁更新就能送達。`build-driver.sh` 與 `build-wifi.sh` 在 Ubuntu 26.04 的容器內重新製作 `extras/built/`。核心換版時兩個都要重做。授權在 `extras/LICENSES.txt`。

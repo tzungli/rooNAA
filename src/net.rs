@@ -119,7 +119,7 @@ pub fn describe(app: &App) -> serde_json::Value {
         "id": app.id, "name": name, "model": "rooNAA", "software": crate::VERSION, "hardware": app.model,
         "versions": [wire::VERSION], "encodings": ["s16le", "s24le3", "s32le", "dsd_u32be"], "channels": [2],
         "dac": dac, "caps": caps, "max_mtu": app.link().max_mtu, "busy": busy,
-        "features": ["resend", "resume", "live_transport", "gain", "now_playing", "controls", "buffer", "link"],
+        "features": ["resend", "resume", "live_transport", "gain", "now_playing", "controls", "buffer", "link", "fec"],
     })
 }
 
@@ -156,10 +156,14 @@ pub fn receive(app: Arc<App>, port: u16) {
         for option in [libc::SO_RCVBUF, libc::SO_RCVBUFFORCE] {
             libc::setsockopt(socket.as_raw_fd(), libc::SOL_SOCKET, option, (&size as *const libc::c_int).cast(), 4);
         }
+        // Mark STATUS / ANNOUNCE responses as DSCP EF (0xB8) for LAN switch & Wi-Fi WMM Voice priority.
+        let dscp_ef: libc::c_int = 0xB8;
+        libc::setsockopt(socket.as_raw_fd(), libc::IPPROTO_IP, libc::IP_TOS, (&dscp_ef as *const libc::c_int).cast(), 4);
     }
     crate::system::make_realtime(70, 2);
     let mut buf = vec![0u8; 65536];
     let mut out = Vec::with_capacity(2048);
+    let mut fec_scratch = Vec::with_capacity(2048);
     let mut timeout = Duration::ZERO;
     let mut busy_poll = -1i32;
     loop {
@@ -185,6 +189,8 @@ pub fn receive(app: Arc<App>, port: u16) {
         let got = socket.recv_from(&mut buf);
         let now = Instant::now();
         let mut urgent = false;
+        let mut send_status_to: Option<SocketAddr> = None;
+        let mut handle_status_now = true;
         match got {
             Ok((n, from)) if is_local(from.ip()) => match wire::decode(&buf[..n]) {
                 Some((h, _)) if h.kind == wire::DISCOVER => {
@@ -199,23 +205,36 @@ pub fn receive(app: Arc<App>, port: u16) {
                     let _ = socket.send_to(&out, from);
                     continue;
                 }
-                Some((h, payload)) if h.kind == wire::AUDIO => {
+                Some((h, payload)) if h.kind == wire::AUDIO || h.kind == wire::FEC => {
+                    // Single Mutex acquisition for both packet ingestion and STATUS generation
+                    // halves lock contention against the high-priority ALSA/USB output thread.
                     let mut guard = locked(&app.stream);
                     if let Some(a) = guard.as_mut().filter(|a| a.from == Origin::Bridge && a.stream.id == h.stream && a.peer == from.ip()) {
                         a.reply_to = Some(from);
-                        let quiet = a.net.seen.map_or(Duration::ZERO, |t| now.duration_since(t));
-                        a.net.arrived(&h, n, now);
-                        let ends = a.stream.end.is_some_and(|e| a.stream.contiguous() >= e);
-                        if let Some(wanted_ms) = wanted.filter(|_| !ends && !a.stream.paused) {
-                            let buffered_ms = (a.stream.buffered() * 1000 / a.stream.format.frame_rate() as u64) as u32;
-                            let gap = !a.stream.missing().is_empty();
-                            if a.level.is_short(&Arrival { buffered_ms, wanted_ms, quiet, every: info, gap }) {
-                                let app = app.clone();
-                                // It writes to the card, for which no packet may wait
-                                std::thread::spawn(move || app.lengthen_buffer(quiet));
+                        if h.kind == wire::AUDIO {
+                            let quiet = a.net.seen.map_or(Duration::ZERO, |t| now.duration_since(t));
+                            a.net.arrived(&h, n, now);
+                            let ends = a.stream.end.is_some_and(|e| a.stream.contiguous() >= e);
+                            if let Some(wanted_ms) = wanted.filter(|_| !ends && !a.stream.paused) {
+                                let buffered_ms = (a.stream.buffered() * 1000 / a.stream.format.frame_rate() as u64) as u32;
+                                let gap = !a.stream.missing().is_empty();
+                                if a.level.is_short(&Arrival { buffered_ms, wanted_ms, quiet, every: info, gap }) {
+                                    let app = app.clone();
+                                    // It writes to the card, for which no packet may wait
+                                    std::thread::spawn(move || app.lengthen_buffer(quiet));
+                                }
                             }
+                            urgent = a.stream.insert(h.offset, payload);
+                        } else {
+                            let group_count = (h.flags & 0xFF) as u8;
+                            a.stream.recover_fec(h.offset, group_count, payload, &mut fec_scratch);
                         }
-                        urgent = a.stream.insert(h.offset, payload);
+                        let since = a.net.last_reported.map_or(Duration::MAX, |t| now.duration_since(t));
+                        let gap = a.stream.announced_gap();
+                        if urgent || since >= info || (gap && since >= ASK_AGAIN) {
+                            send_status_to = report(a, now, &mut out);
+                        }
+                        handle_status_now = false;
                     }
                 }
                 Some(_) => {}
@@ -230,15 +249,18 @@ pub fn receive(app: Arc<App>, port: u16) {
                 std::thread::sleep(Duration::from_millis(100));
             }
         }
-        let mut guard = locked(&app.stream);
-        let Some(a) = guard.as_mut() else { continue };
-        let since = a.net.last_reported.map_or(Duration::MAX, |t| now.duration_since(t));
-        let gap = a.stream.announced_gap();
-        if urgent || since >= info || (gap && since >= ASK_AGAIN) {
-            if let Some(to) = report(a, now, &mut out) {
-                drop(guard);
-                let _ = socket.send_to(&out, to);
+        if handle_status_now {
+            let mut guard = locked(&app.stream);
+            if let Some(a) = guard.as_mut() {
+                let since = a.net.last_reported.map_or(Duration::MAX, |t| now.duration_since(t));
+                let gap = a.stream.announced_gap();
+                if urgent || since >= info || (gap && since >= ASK_AGAIN) {
+                    send_status_to = report(a, now, &mut out);
+                }
             }
+        }
+        if let Some(to) = send_status_to {
+            let _ = socket.send_to(&out, to);
         }
     }
 }

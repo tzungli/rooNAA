@@ -226,7 +226,7 @@ pub struct Upsampling {
 
 impl Default for Upsampling {
     fn default() -> Self {
-        Self { mode: Mode::Off, pcm: 8, dsd: 256, family: Family::Own, filter: Filter::PreciseLinear, modulator: Kind::Sdm7, headroom_db: -3.0 }
+        Self { mode: Mode::Off, pcm: 8, dsd: 256, family: Family::Own, filter: Filter::RooGaussPro, modulator: Kind::Sdm7, headroom_db: -3.0 }
     }
 }
 

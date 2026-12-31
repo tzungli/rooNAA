@@ -45,10 +45,10 @@ impl Report {
         if let Some(f) = self.filters.iter().find(|f| f.0 == filter) {
             return f.1 >= needed;
         }
-        // Backward compatibility for cached speed reports from earlier versions without HqpPsgLongMp:
-        // HqpPsgLongMp (half=256, block=512) has the same FFT cost as Wide (half=260, block=512).
-        if filter == Filter::HqpPsgLongMp {
-            return self.filters.iter().any(|f| f.0 == Filter::Wide && f.1 >= needed);
+        // Backward compatibility for cached speed reports from earlier versions:
+        // RooGaussProMid / HqpPsgLongMp share the same 641-tap block=512 FFT cost as RooGaussPro.
+        if matches!(filter, Filter::RooGaussProMid | Filter::HqpPsgLongMp | Filter::RooGaussShortMid) {
+            return self.filters.iter().any(|f| f.0 == Filter::RooGaussPro && f.1 >= needed);
         }
         false
     }
@@ -133,7 +133,7 @@ fn run(app: &App) -> Option<Report> {
         let mut last = f32::MAX;
         for multiple in RATES {
             // Twice the rate takes nearly twice the time, so there is no hope left
-            last = if last < NEEDED { last / 2.0 } else { measure(&target(Filter::PreciseLinear, Some(kind), multiple), &sound, &stop)? };
+            last = if last < NEEDED { last / 2.0 } else { measure(&target(Filter::RooGaussShortMid, Some(kind), multiple), &sound, &stop)? };
             modulators.push((kind, multiple, last));
             step();
         }

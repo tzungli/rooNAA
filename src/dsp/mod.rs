@@ -5,7 +5,6 @@
 
 pub mod filter;
 mod cut;
-mod gauss_pro_mp;
 pub mod modulator;
 mod simd;
 pub mod speed;
@@ -75,7 +74,7 @@ pub fn target(settings: &Settings, device: &Device, speeds: Option<&speed::Repor
         88_200 | 96_000 => (source.rate / 2, 2),
         _ => return None,
     };
-    let filter = if speeds.is_none_or(|s| s.fits_filter(u.filter, times)) { u.filter } else { Filter::PreciseLinear };
+    let filter = if speeds.is_none_or(|s| s.fits_filter(u.filter, times)) { u.filter } else { Filter::RooGaussShortMid };
     let make = |encoding, rate, ratio, cross| {
         let format = Format { encoding, rate, channels: 2 };
         let plan = device.plan(&format, 32, settings.dsd)?;
@@ -628,7 +627,7 @@ mod tests {
         let x = tone(44_100.0, 1000.0, 0.5, 0.25);
         for (kind, multiple, noise) in [(Kind::Sdm5, 64, -120.0), (Kind::Sdm7, 64, -138.0), (Kind::Ec5, 64, -138.0), (Kind::Ec7, 64, -150.0), (Kind::Sdm7, 256, -170.0)] {
             let rate = 44_100 * multiple;
-            let y = render(&target_of(Filter::PreciseLinear, Some(kind), rate, false), &x);
+            let y = render(&target_of(Filter::RooGaussPro, Some(kind), rate, false), &x);
             let (level, rest) = analyse(&y, rate as f64, 1000.0, 20_000.0);
             let scale = if matches!(kind, Kind::Sdm5 | Kind::Ec5) { 0.5f64 } else { 0.48 };
             assert!((level - 20.0 * (0.5 * scale).log10()).abs() < 0.02, "{kind:?} {multiple}: {level}");
@@ -640,7 +639,7 @@ mod tests {
     fn both_families_of_rates_work() {
         let x = tone(48_000.0, 1000.0, 0.5, 0.25);
         for (rate, cross) in [(3_072_000, false), (2_822_400, true)] {
-            let y = render(&target_of(Filter::PreciseLinear, Some(Kind::Sdm7), rate, cross), &x);
+            let y = render(&target_of(Filter::RooGaussPro, Some(Kind::Sdm7), rate, cross), &x);
             let (level, rest) = analyse(&y, rate as f64, 1000.0, 20_000.0);
             assert!((level - 20.0 * 0.24f64.log10()).abs() < 0.02 && rest < -138.0, "{rate}: {level} {rest}");
         }
@@ -649,7 +648,7 @@ mod tests {
     #[test]
     fn twice_the_rate_keeps_what_is_above_20_khz() {
         for (rate, cross, base) in [(11_289_600, false, 88_200.0), (12_288_000, false, 96_000.0), (11_289_600, true, 96_000.0)] {
-            let t = target_of_double(Filter::PreciseLinear, Some(Kind::Sdm7), rate, cross);
+            let t = target_of_double(Filter::RooGaussPro, Some(Kind::Sdm7), rate, cross);
             for f in [1000.0, 35_000.0] {
                 let (level, rest) = analyse(&render(&t, &tone(base, f, 0.5, 0.25)), rate as f64, f, 40_000.0);
                 assert!((level - 20.0 * 0.24f64.log10()).abs() < 0.02 && rest < -125.0, "{base} to {rate}, {f} Hz: {level} {rest}");
@@ -670,7 +669,7 @@ mod tests {
             x[1000] = 0.5;
             let y = render(&target_of(filter, None, 352_800, false), &x);
             let at = (0..y.len()).max_by(|a, b| y[*a].total_cmp(&y[*b])).unwrap();
-            let late = if matches!(filter, Filter::PreciseMin | Filter::SmoothMin | Filter::HqpPsgLongMp) { 60 } else { 0 };
+            let late = if matches!(filter, Filter::SmoothMin | Filter::HqpPsgLongMp | Filter::RooGaussProMid | Filter::RooGaussShortMid) { 80 } else { 0 };
             assert!((8000..=8000 + late).contains(&at), "{filter:?}: {at}");
         }
     }
@@ -724,7 +723,7 @@ mod tests {
         for kind in Kind::ALL.into_iter().filter(|k| format!("{k:?}").to_lowercase().contains(&only)) {
             for multiple in [64, 128, 256, 512] {
                 let rate = 44_100 * multiple;
-                let t = target_of(Filter::PreciseLinear, Some(kind), rate, false);
+                let t = target_of(Filter::RooGaussPro, Some(kind), rate, false);
                 let (s, n) = analyse(&render(&t, &tone(44_100.0, 1000.0, 0.5, 0.4)), rate as f64, 1000.0, 20_000.0);
                 let (_, high) = analyse(&render(&t, &tone(44_100.0, 1000.0, 0.5, 0.4)), rate as f64, 1000.0, 50_000.0);
                 let (_, quiet) = analyse(&render(&t, &tone(44_100.0, 1000.0, 0.0, 0.4)), rate as f64, 1000.0, 20_000.0);

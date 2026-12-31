@@ -266,7 +266,7 @@ mod tests {
     fn play(kind: Kind, multiple: u32, cross: bool, pause: bool, soft: bool) -> (Vec<u8>, u64) {
         let source = if cross { 48_000 } else { 44_100 };
         let format = Format { encoding: Encoding::DsdU32Be, rate: 44_100 * multiple, channels: 2 };
-        let t = Target { filter: Filter::PreciseLinear, ratio: 8, format, kind: Some(kind), bits: 32, cross, headroom_db: 0.0 };
+        let t = Target { filter: Filter::RooGaussPro, ratio: 8, format, kind: Some(kind), bits: 32, cross, headroom_db: 0.0 };
         let from = Format { encoding: Encoding::S32Le, rate: source, channels: 2 };
         let c = Converter::new(t, from);
         let mut chain = Chain::new(&t);
