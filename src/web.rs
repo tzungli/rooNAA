@@ -812,6 +812,18 @@ fn answer(app: &Arc<App>, mut socket: TcpStream) -> std::io::Result<()> {
         socket.write_all(head.as_bytes())?;
         return socket.write_all(&c.data);
     }
+    if (r.method == "GET" || r.method == "HEAD") && path == "/forward-cover.png" && is_own_host(&r.host) {
+        let img = crate::forward::FORWARD_COVER_PNG;
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nCache-Control: public, max-age=86400\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+            img.len()
+        );
+        socket.write_all(head.as_bytes())?;
+        if r.method == "GET" {
+            return socket.write_all(img);
+        }
+        return Ok(());
+    }
     if let Some(a) = ASSETS.iter().find(|a| a.path == path && r.method == "GET" && is_own_host(&r.host)) {
         return a.send(&r, socket);
     }

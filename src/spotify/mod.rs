@@ -67,6 +67,14 @@ impl Remote {
         self.position = (ms, Some(at), p["speed"].as_f64().unwrap_or(0.0));
     }
 
+    fn is_actively_playing(&self) -> bool {
+        self.active && self.status == "playing"
+    }
+
+    fn is_active_playback(&self) -> bool {
+        self.active && matches!(self.status.as_str(), "playing" | "buffering")
+    }
+
     fn actions(&self) -> Vec<Action> {
         let on = match self.status.as_str() {
             _ if !self.active || self.item["uri"].as_str().unwrap_or("").is_empty() => return Vec::new(),
@@ -603,7 +611,7 @@ impl Run {
         let (playing, tier, logged_in) = {
             let s = locked(&self.app.spotify.shared);
             let r = &s.remote;
-            (matches!(r.status.as_str(), "playing" | "buffering"), r.tier.clone(), r.logged_in)
+            (r.is_active_playback(), r.tier.clone(), r.logged_in)
         };
         if playing && !tier.is_empty() && tier != "unknown" && tier != self.tier {
             log!("Spotify: the quality is {tier}");
@@ -659,22 +667,29 @@ impl Run {
         if activity.fed && self.first_play.is_none() {
             self.first_play = Some(Instant::now());
         }
-        let told = locked(&self.app.spotify.shared).remote.volume;
-        if settings.volume == VolumeMode::Fixed {
-            if told.is_some_and(|v| v != 100) {
-                locked(&self.app.spotify.shared).remote.volume = Some(100);
-                self.command("set_volume", json!({ "volume": 100 }));
+        let (active, told) = {
+            let s = locked(&self.app.spotify.shared);
+            (s.remote.active, s.remote.volume)
+        };
+        if active {
+            if settings.volume == VolumeMode::Fixed {
+                if told.is_some_and(|v| v != 100) {
+                    locked(&self.app.spotify.shared).remote.volume = Some(100);
+                    self.command("set_volume", json!({ "volume": 100 }));
+                }
+                self.volume = 100;
+            } else if let Some(v) = told.filter(|v| *v != self.volume) {
+                // Some versions of Soloist jump to full volume at the first start by themselves
+                if v > self.volume.saturating_add(JUMP) && self.first_play.is_none_or(|t| t.elapsed() < TOO_SOON) {
+                    log!("Spotify: volume {v} was not accepted at the start, it stays at {}", self.volume);
+                    locked(&self.app.spotify.shared).remote.volume = Some(self.volume);
+                    self.command("set_volume", json!({ "volume": self.volume }));
+                } else {
+                    self.volume = v;
+                }
             }
+        } else if settings.volume == VolumeMode::Fixed {
             self.volume = 100;
-        } else if let Some(v) = told.filter(|v| *v != self.volume) {
-            // Some versions of Soloist jump to full volume at the first start by themselves
-            if v > self.volume.saturating_add(JUMP) && self.first_play.is_none_or(|t| t.elapsed() < TOO_SOON) {
-                log!("Spotify: volume {v} was not accepted at the start, it stays at {}", self.volume);
-                locked(&self.app.spotify.shared).remote.volume = Some(self.volume);
-                self.command("set_volume", json!({ "volume": self.volume }));
-            } else {
-                self.volume = v;
-            }
         }
         let target = dlna::gain_of(self.volume, false) as f64 * activity.gain;
         // A louder setting arrives slowly, so that there is time to react
@@ -702,9 +717,11 @@ impl Run {
     }
 
     /// Soloist may leave the next track silent after one came to its end, although it says that it
-    /// plays. Starting that track again helps.
+    /// plays. Starting that track again helps, but only when this device is the active receiver —
+    /// otherwise another Spotify Connect device on the same account would get spurious pause/seek
+    /// commands over the cloud.
     fn help_along(&mut self, activity: &Activity) {
-        let playing = locked(&self.app.spotify.shared).remote.status == "playing";
+        let playing = locked(&self.app.spotify.shared).remote.is_actively_playing();
         if !playing || activity.fed || activity.blocked || self.lost_at.is_some() {
             self.starved = None;
             return;
@@ -811,6 +828,26 @@ mod tests {
         assert_eq!(r.actions(), [Action::Play, Action::Next]);
         r.hear(&json!({ "type": "device_changed", "is_active": false }));
         assert!(r.actions().is_empty());
+    }
+
+    #[test]
+    fn inactive_device_is_not_treated_as_actively_playing() {
+        let mut r = Remote::default();
+        let mut m = state();
+        m["is_active"] = json!(false);
+        r.hear(&m);
+        assert_eq!(r.status, "playing");
+        assert!(!r.active);
+        assert!(!r.is_actively_playing());
+        assert!(!r.is_active_playback());
+
+        r.hear(&json!({ "type": "device_changed", "is_active": true }));
+        assert!(r.is_actively_playing());
+        assert!(r.is_active_playback());
+
+        r.hear(&json!({ "type": "playback_changed", "status": "buffering" }));
+        assert!(!r.is_actively_playing());
+        assert!(r.is_active_playback());
     }
 
     #[test]

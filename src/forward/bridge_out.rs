@@ -155,6 +155,31 @@ impl BridgeOutput {
             return Err(io::Error::other(format!("Roo Bridge open failed: {}", line.trim())));
         }
 
+        // Send static rooNAA forwarding title + Style 1 icon as album cover (Option A: always rooNAA icon)
+        let title = if plan.format.is_dsd() {
+            format!("rooNAA DSD{} ({} Hz)", (wire_rate / 44_100).max(64), wire_rate)
+        } else if plan.dop {
+            format!("rooNAA DoP ({} Hz)", plan.rate)
+        } else {
+            format!("rooNAA PCM ({} Hz / {bits}-bit)", plan.rate)
+        };
+        let mut now_msg = json!({
+            "op": "now_playing",
+            "stream": stream_id,
+            "from": 0,
+            "title": title,
+            "artist": "rooNAA",
+            "album": "rooNAA Bridge",
+        });
+        if let Ok(local) = tcp.local_addr() {
+            if let std::net::IpAddr::V4(v4) = local.ip() {
+                if !v4.is_unspecified() {
+                    now_msg["cover"] = json!(format!("http://{v4}/forward-cover.png"));
+                }
+            }
+        }
+        let _ = tcp.write_all(format!("{now_msg}\n").as_bytes());
+
         let udp = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
         udp.connect(addr)?;
         let _ = udp.set_read_timeout(Some(Duration::from_millis(50)));

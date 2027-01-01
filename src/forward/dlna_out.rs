@@ -459,6 +459,7 @@ impl DlnaOutput {
         static GEN: AtomicU64 = AtomicU64::new(1);
         let gen = GEN.fetch_add(1, Ordering::Relaxed);
         let url = format!("http://{local_ip}:{listen_port}/g{gen}{endpoint}");
+        let cover_url = format!("http://{local_ip}:{listen_port}/cover.png");
         let title = if plan.format.is_dsd() {
             format!("rooNAA DSD{} ({} Hz)", (sample_freq / 44_100).max(64), sample_freq)
         } else if plan.dop {
@@ -474,11 +475,15 @@ impl DlnaOutput {
              xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">\
              <item id=\"0\" parentID=\"-1\" restricted=\"1\">\
              <dc:title>{}</dc:title>\
+             <dc:creator>rooNAA</dc:creator>\
+             <upnp:album>rooNAA</upnp:album>\
+             <upnp:albumArtURI>{}</upnp:albumArtURI>\
              <upnp:class>object.item.audioItem.musicTrack</upnp:class>\
              <res protocolInfo=\"http-get:*:{}:*\" \
              sampleFrequency=\"{}\" bitsPerSample=\"{}\" nrAudioChannels=\"2\">{}</res>\
              </item></DIDL-Lite>",
             xml_escape(&title),
+            xml_escape(&cover_url),
             mime,
             sample_freq,
             bits,
@@ -773,7 +778,25 @@ fn handle_http_client(
         _ => return,
     };
     let req_str = String::from_utf8_lossy(&req_buf[..n]);
-    let is_head = req_str.lines().next().unwrap_or("").starts_with("HEAD ");
+    let req_line = req_str.lines().next().unwrap_or("");
+    let is_head = req_line.starts_with("HEAD ");
+    let req_path = req_line.split_whitespace().nth(1).unwrap_or("");
+    if req_path == "/cover.png" || req_path.starts_with("/cover.png?") {
+        let img = super::FORWARD_COVER_PNG;
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\n\
+             Content-Type: image/png\r\n\
+             Content-Length: {}\r\n\
+             Cache-Control: public, max-age=86400\r\n\
+             Connection: close\r\n\r\n",
+            img.len()
+        );
+        let _ = stream.write_all(resp.as_bytes());
+        if !is_head {
+            let _ = stream.write_all(img);
+        }
+        return;
+    }
 
     let mut range_req: Option<(u64, Option<u64>)> = None;
     for line in req_str.lines().skip(1) {
@@ -1263,6 +1286,27 @@ mod tests {
 
         running.store(false, Ordering::SeqCst);
         drop(client);
+        let _ = handle.join();
+    }
+
+    #[test]
+    fn cover_png_endpoint_serves_icon_without_affecting_stream() {
+        let header = build_wav_header(44_100, 2, 24);
+        let (port, running, _pipe, handle) =
+            spawn_test_server(header, false, VIRTUAL_WAV_BYTES, 6);
+
+        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        client
+            .write_all(format!("GET /cover.png HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes())
+            .unwrap();
+        let (hdr, mut body) = read_http_headers(&mut client);
+        assert!(hdr.starts_with("HTTP/1.1 200 OK"), "unexpected headers: {hdr}");
+        assert!(hdr.contains("Content-Type: image/png"), "missing image/png: {hdr}");
+        read_exact_more(&mut client, &mut body, crate::forward::FORWARD_COVER_PNG.len());
+        assert_eq!(body, crate::forward::FORWARD_COVER_PNG);
+
+        running.store(false, Ordering::SeqCst);
         let _ = handle.join();
     }
 }
