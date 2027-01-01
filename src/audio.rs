@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use crate::alsa::{self, Pcm, SampleFormat};
-use crate::settings::{DsdMode, Settings};
+use crate::forward::bridge_out::BridgeOutput;
+use crate::forward::dlna_out::{DlnaOutput, DlnaTarget};
+use crate::settings::{DlnaDsdFormat, DsdMode, OutputMode, Settings};
 use crate::stream::{Encoding, Format};
 use crate::wire::State;
 use crate::{log, locked, now_us, App, Origin};
@@ -138,7 +140,7 @@ pub fn list_cards() -> Vec<(u32, String, String, String)> {
         let name = e.file_name().to_string_lossy().into_owned();
         let Some(card) = name.strip_prefix("card").and_then(|n| n.parse::<u32>().ok()) else { continue };
         let card_id = read_trimmed(&format!("/proc/asound/card{card}/id"));
-        if card_id == "UAC2Gadget" {
+        if card_id == "UAC2Gadget" || card_id == crate::forward::loopback_in::LOOPBACK_CARD_ID {
             continue;
         }
         let Some(node) = (0..8).map(|d| format!("/dev/snd/pcmC{card}D{d}p")).find(|p| fs::metadata(p).is_ok()) else { continue };
@@ -176,13 +178,90 @@ fn simulated() -> Option<Device> {
     Some(Device { card: 0, node: String::new(), name: "Simulated DAC".into(), usb_id: "0000:0000".into(), firmware: String::new(), formats })
 }
 
+/// Builds a virtual `Device` when output mode is DLNA or Roo Bridge (no local USB DAC needed).
+pub fn virtual_device(s: &Settings) -> Option<Device> {
+    use SampleFormat::*;
+    let pcm_rates = RATES[..10].to_vec(); // 44.1 kHz .. 768 kHz
+    let dsd_rates = RATES[2..10].to_vec(); // 88.2 kHz .. 768 kHz (DSD64 .. DSD512 as 32-bit frames)
+    match s.output.mode {
+        OutputMode::Usb => None,
+        OutputMode::Dlna => {
+            if s.output.dlna_host.is_empty() || s.output.dlna_port == 0 || s.output.dlna_control_url.is_empty() {
+                return None;
+            }
+            let mut formats = vec![
+                (S16Le, pcm_rates.clone()),
+                (S24Le3, pcm_rates.clone()),
+                (S32Le, pcm_rates),
+            ];
+            if s.output.dlna_dsd != DlnaDsdFormat::Dop {
+                formats.push((DsdU32Be, dsd_rates));
+            }
+            let name = if s.output.dlna_name.is_empty() {
+                format!("DLNA ({})", s.output.dlna_host)
+            } else {
+                s.output.dlna_name.clone()
+            };
+            Some(Device {
+                card: u32::MAX,
+                node: format!("dlna://{}:{}{}", s.output.dlna_host, s.output.dlna_port, s.output.dlna_control_url),
+                name,
+                usb_id: format!("dlna:{}", s.output.dlna_host),
+                firmware: format!("{:?}", s.output.dlna_dsd),
+                formats,
+            })
+        }
+        OutputMode::RooBridge => {
+            if s.output.bridge_host.is_empty() {
+                return None;
+            }
+            let formats = vec![
+                (S16Le, pcm_rates.clone()),
+                (S24Le3, pcm_rates.clone()),
+                (S32Le, pcm_rates),
+                (DsdU32Be, dsd_rates),
+            ];
+            let name = if s.output.bridge_name.is_empty() {
+                format!("Roo Bridge ({})", s.output.bridge_host)
+            } else {
+                s.output.bridge_name.clone()
+            };
+            Some(Device {
+                card: u32::MAX,
+                node: format!("roobridge://{}:{}", s.output.bridge_host, s.output.bridge_port),
+                name,
+                usb_id: format!("roobridge:{}", s.output.bridge_host),
+                firmware: "v1".into(),
+                formats,
+            })
+        }
+    }
+}
+
 enum Output {
     Alsa(Pcm),
+    Dlna(DlnaOutput, Plan),
+    RooBridge(BridgeOutput),
     Simulated { file: Option<fs::File>, started: Instant, written: u64, rate: f64, frame: usize, buffer: usize },
 }
 
 impl Output {
-    fn open(dev: &Device, plan: &Plan, s: &Settings) -> std::io::Result<(Self, usize)> {
+    fn open(dev: &Device, plan: &Plan, s: &Settings, bits: u16) -> std::io::Result<(Self, usize)> {
+        if dev.node.starts_with("dlna://") {
+            let target = DlnaTarget {
+                friendly_name: dev.name.clone(),
+                model_name: String::new(),
+                host: s.output.dlna_host.clone(),
+                port: s.output.dlna_port,
+                control_url: s.output.dlna_control_url.clone(),
+            };
+            let (out, period) = DlnaOutput::open(target, plan, s.output.dlna_dsd)?;
+            return Ok((Self::Dlna(out, *plan), period));
+        }
+        if dev.node.starts_with("roobridge://") {
+            let (out, period) = BridgeOutput::open(&s.output.bridge_host, s.output.bridge_port, plan, bits, &s.name)?;
+            return Ok((Self::RooBridge(out), period));
+        }
         if dev.node.is_empty() {
             let path = std::env::var("ROONA_SIMULATED_DAC").unwrap_or_default();
             let ppm: f64 = std::env::var("ROONA_SIMULATED_PPM").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
@@ -200,6 +279,8 @@ impl Output {
     fn write(&mut self, data: &[u8]) -> std::io::Result<()> {
         match self {
             Self::Alsa(p) => p.write(data),
+            Self::Dlna(d, _) => d.write(data),
+            Self::RooBridge(b) => b.write(data),
             Self::Simulated { file, started, written, rate, frame, buffer } => {
                 if let Some(f) = file {
                     f.write_all(data)?;
@@ -215,6 +296,8 @@ impl Output {
     fn delay(&self) -> u64 {
         match self {
             Self::Alsa(p) => p.delay(),
+            Self::Dlna(d, plan) => d.delay(plan),
+            Self::RooBridge(b) => b.delay(),
             Self::Simulated { started, written, rate, .. } => written.saturating_sub((started.elapsed().as_secs_f64() * *rate) as u64),
         }
     }
@@ -404,16 +487,22 @@ pub fn preempt_external_holder(app: &App, card: u32, force_kill: bool) -> Option
     None
 }
 
-/// Looks for the DAC while nothing is playing.
+/// Looks for the DAC (or updates virtual DLNA / Roo Bridge output) while nothing is playing.
 pub fn watch_devices(app: Arc<App>) {
-    let mut seen: Option<(Vec<(u32, String, String, String)>, String)> = None;
+    let mut seen: Option<(Vec<(u32, String, String, String)>, String, crate::settings::OutputSettings)> = None;
     loop {
-        let choice = locked(&app.settings).device.clone();
-        let now = (list_cards(), choice.clone());
+        let s = locked(&app.settings).clone();
+        let choice = s.device.clone();
+        let cards = if s.output.mode == OutputMode::Usb { list_cards() } else { Vec::new() };
+        let now = (cards, choice.clone(), s.output.clone());
         let busy = locked(&app.playing).is_some();
         if app.rescan.swap(false, std::sync::atomic::Ordering::SeqCst) || (seen.as_ref() != Some(&now) && !busy) {
-            let dev = simulated().or_else(|| find_device(&choice));
-            let failed = dev.is_none() && !now.0.is_empty();
+            let dev = if s.output.mode != OutputMode::Usb {
+                virtual_device(&s)
+            } else {
+                simulated().or_else(|| find_device(&choice))
+            };
+            let failed = s.output.mode == OutputMode::Usb && dev.is_none() && !now.0.is_empty();
             {
                 let mut cur = locked(&app.device);
                 // If probe only failed because HQPlayer NAA or Roon Bridge is currently holding the DAC,
@@ -421,8 +510,8 @@ pub fn watch_devices(app: Arc<App>) {
                 let keep_cached = failed && cur.as_ref().is_some_and(|d| now.0.iter().any(|c| c.0 == d.card));
                 if !keep_cached && *cur != dev {
                     match &dev {
-                        Some(d) => log!("DAC: {} ({}, firmware {})", d.name, d.usb_id, d.firmware),
-                        None => log!("no DAC"),
+                        Some(d) => log!("Output: {} ({}, {})", d.name, d.usb_id, d.firmware),
+                        None => log!("no output device"),
                     }
                     *cur = dev;
                 }
@@ -532,9 +621,10 @@ pub fn play(app: Arc<App>) {
                 continue;
             };
             let settings = locked(&app.settings).clone();
-            let opened = match Output::open(&dev, &plan, &settings) {
+            let src_bits = locked(&app.stream).as_ref().map_or(32, |a| a.bits);
+            let opened = match Output::open(&dev, &plan, &settings, src_bits) {
                 Ok(v) => Ok(v),
-                Err(e) if e.raw_os_error() == Some(libc::EBUSY) => {
+                Err(e) if dev.card != u32::MAX && e.raw_os_error() == Some(libc::EBUSY) => {
                     // Last-in wins: if HQPlayer NAA or Roon Bridge is holding the DAC, preempt it and retry.
                     let mut last_err = e;
                     if preempt_external_holder(&app, dev.card, false).is_some() {
@@ -547,7 +637,7 @@ pub fn play(app: Arc<App>) {
                                 killed = true;
                                 preempt_external_holder(&app, dev.card, true);
                             }
-                            match Output::open(&dev, &plan, &settings) {
+                            match Output::open(&dev, &plan, &settings, src_bits) {
                                 Ok(v) => {
                                     res = Ok(v);
                                     break;
@@ -572,7 +662,7 @@ pub fn play(app: Arc<App>) {
             match opened {
                 Ok((out, period)) => {
                     let (bits, upsampled) = locked(&app.stream).as_ref().map_or((32, false), |a| (a.bits, a.upsampling.is_some()));
-                    log!("DAC opened: {} at {} Hz{}, period {period}", plan.format.name(), plan.rate, if plan.dop { " (DoP)" } else { "" });
+                    log!("Output opened: {} at {} Hz{}, period {period}", plan.format.name(), plan.rate, if plan.dop { " (DoP)" } else { "" });
                     *locked(&app.playing) = Some(Playing {
                         device_format: plan.format.name().into(),
                         rate: plan.rate,
@@ -582,9 +672,10 @@ pub fn play(app: Arc<App>) {
                         period_frames: period,
                     });
                     let mut r = Running { out, conv: Converter { from: encoding, plan, dop_marker: false }, period, encoding, idle_since: None, release_after: Duration::from_secs(settings.release_after_s as u64), gain: 65536, playing: None, quiet_at: Instant::now() };
-                    // The first moments get lost while a DAC adjusts to another rate
+                    // The first moments get lost while a USB DAC adjusts to another rate; skip for network targets
+                    let mute_ms = if dev.card == u32::MAX { 0 } else { settings.relock_mute_ms };
                     let frame = encoding.sample_bytes() * 2;
-                    let mute = (plan.rate as u64 / plan.per_frame as u64 * settings.relock_mute_ms as u64 / 1000) as usize;
+                    let mute = (plan.rate as u64 / plan.per_frame as u64 * mute_ms as u64 / 1000) as usize;
                     frames.clear();
                     frames.resize(mute * frame, encoding.silence());
                     let mut ok = true;

@@ -16,7 +16,8 @@
 
 </div>
 
-- **六大音源常駐並存（後來先播）＋獨立專輯庫**：[rooPlayer](https://github.com/tzungli/roop2) 的 Roo Bridge、**HQPlayer NAA**（原樣直通 DAC）、**Roon Bridge**、**獨立專輯庫與音樂資料夾管理**（封面牆＋分頁＋搜尋、USB 外接碟、NAS SMB 自動探索掛載）、DLNA／UPnP，以及 Spotify Connect；無須手動切換模式，後來播放者自動接手 DAC。
+- **三合一無損輸出後端＋`rooLoopback` 虛擬迴路轉傳（v0.7.2 新增）**：除了本機 **USB DAC**，現在可免插 USB DAC 直接將所有音源（本機專輯庫、Spotify Connect、DLNA、UAC2 與樹莓派升頻後的 PCM/DSD）無損轉傳至區網 **DLNA 串流機**（如 Eversolo T8、Aurender ACS10，支援 24-bit WAV 768k / 64-bit 256 GiB DFF & DSF Native DSD512）或另一台 **Roo Bridge（rooNAA）**；內建 Linux 7.0 原生 768 kHz / Native DSD512 `snd-aloop`（`rooLoopback`）與 PI 鎖鐘伺服，連 **HQPlayer NAA** 與 **Roon Bridge** 也能 100% 固定最大音量無損轉傳。
+- **六大音源常駐並存（後來先播）＋獨立專輯庫**：[rooPlayer](https://github.com/tzungli/roop2) 的 Roo Bridge、**HQPlayer NAA**（原樣直通 DAC）、**Roon Bridge**、**獨立專輯庫與音樂資料夾管理**（封面牆＋每頁 100 張分頁＋搜尋、USB 外接碟、NAS SMB 自動探索掛載）、DLNA／UPnP，以及 Spotify Connect；無須手動切換模式，後來播放者自動接手輸出。
 - **Diretta 風格極淨微封包傳輸＋Roo Bridge v1 抗掉包優化**：支援 `50–500 µs`（`2–20 kHz`）單微封包 Cycle Time 調諧、有線網卡硬體**一包一喚醒（1-packet-per-IRQ）**、**一鍵自動尋找最佳週期（Auto Calibration）**、**`nohz_full` 核心完全隔離**，並升級 ARMv8 硬體 CRC-32、單次取鎖收包、DSCP EF QoS 與可選 1-of-8 XOR FEC 0-RTT 抗掉包。
 - **樹莓派 8 款黃金陣容升頻濾波器＋6 款 ARM64 NEON 極速 DSD 調變器**（預設關閉）：完整移植 rooPlayer v0.4.1 全線旗艦濾波器與 6 款調變器（`Sdm5` / `Sdm7` / `Ec5` / `Ec7` / `MASH-7` / `CASCADE-7`），針對樹莓派 4 Cortex-A72 打造 16-bit 矩陣超前預展開、純 NEON `F4`/`Order`/`Pick` Trellis、8-bit L1 查表 63-tap 高斯 FIR 與雙相位 NEON FFT 複數乘加，最高支援 PCM 384 kHz / DSD512（預設餘量 `−3 dB` 高電平零壓縮）。
 - **用網頁設定**：手機或電腦都能操作，不必接鍵盤與螢幕（v0.7.1 優化桌面版面比例：左側播放資訊精簡至 80% 寬度，右側設定區字級與間距更俐落易讀）。
@@ -103,7 +104,7 @@ flowchart LR
 
 - **獨立專輯庫（封面牆＋分頁＋搜尋）**：
   - 在「音樂資料夾管理」瀏覽 USB 或 NAS 資料夾並按下「**＋ 匯入專輯庫**」，即邊掃描邊即時呈現專輯牆（每掃滿 50 張專輯自動存檔一次至記憶卡，避免大型曲庫中途重開遺失進度）。
-  - 支援 **每頁 36 張分頁瀏覽**、**小／中／大**三種封面尺寸與即時關鍵字搜尋（專輯名稱、演出者、曲名）。
+  - 支援 **每頁 100 張分頁瀏覽**、**小／中／大**三種封面尺寸與即時關鍵字搜尋（專輯名稱、演出者、曲名）。
   - 封面縮圖自動壓縮並僅快取於記憶體，有效避免記憶卡空間膨脹。
 
 | 來源（音樂資料夾管理） | 使用方式 | 特點 |

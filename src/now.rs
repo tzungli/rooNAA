@@ -413,6 +413,7 @@ fn look(app: &App) -> Option<Found> {
         Some((Origin::Spotify, ..)) => (Origin::Spotify, app.spotify_song()?),
         Some((Origin::Local, ..)) => (Origin::Local, app.local_song()?),
         Some((Origin::Uac2, ..)) => (Origin::Uac2, app.uac2_song()?),
+        Some((Origin::Loopback, ..)) => (Origin::Loopback, app.loopback_song()?),
         Some(_) => (Origin::Dlna, app.dlna_song()?),
         None => match app.local_song() {
             Some(d) => (Origin::Local, d),

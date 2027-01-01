@@ -36,7 +36,7 @@ ln -s busybox "$ram/bin/sh"
 install -m 755 "$here/init" "$ram/init"
 install -m 755 "$here/network" "$here/dhcp" "$ram/etc/"
 { cat "$here/modules"; [ -z "${EXTRA_MODULES:-}" ] || tr ' ' '\n' <<< "$EXTRA_MODULES"; } > "$ram/etc/modules"
-{ echo snd_usb_audio; echo snd-dummy; echo dwc2; echo libcomposite; echo usb_f_uac2; cat "$ram/etc/modules"; } | while read -r m; do
+{ echo snd_usb_audio; echo snd-dummy; echo snd-aloop; echo dwc2; echo libcomposite; echo usb_f_uac2; cat "$ram/etc/modules"; } | while read -r m; do
     modprobe -d "$mods" -S "$kernel" --show-depends "$m" | awk '$1 == "insmod" {print $2}'
 done | sort -u | while read -r f; do
     # busybox cannot read compressed modules

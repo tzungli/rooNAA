@@ -316,10 +316,76 @@ pub struct RoonBridgeSettings {
     pub enabled: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OutputMode {
+    /// Local USB DAC via ALSA.
+    Usb,
+    /// Forward bit-perfect PCM/DSD to a DLNA MediaRenderer (e.g. Eversolo T8).
+    Dlna,
+    /// Forward bit-perfect PCM/DSD over Roo Bridge v1 to another rooNAA.
+    RooBridge,
+}
+
+impl Default for OutputMode {
+    fn default() -> Self {
+        Self::Usb
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DlnaDsdFormat {
+    /// DSDIFF (.dff, MSB-first interleaved, best for live streaming).
+    Dff,
+    /// Sony DSF (.dsf, 4096-byte planar blocks).
+    Dsf,
+    /// DSD-over-PCM inside 24-bit WAV.
+    Dop,
+}
+
+impl Default for DlnaDsdFormat {
+    fn default() -> Self {
+        Self::Dff
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OutputSettings {
+    pub mode: OutputMode,
+    pub dlna_name: String,
+    pub dlna_host: String,
+    pub dlna_port: u16,
+    pub dlna_control_url: String,
+    pub dlna_dsd: DlnaDsdFormat,
+    pub bridge_name: String,
+    pub bridge_host: String,
+    pub bridge_port: u16,
+}
+
+impl Default for OutputSettings {
+    fn default() -> Self {
+        Self {
+            mode: OutputMode::Usb,
+            dlna_name: String::new(),
+            dlna_host: String::new(),
+            dlna_port: 0,
+            dlna_control_url: String::new(),
+            dlna_dsd: DlnaDsdFormat::Dff,
+            bridge_name: String::new(),
+            bridge_host: String::new(),
+            bridge_port: crate::wire::PORT,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub name: String,
+    /// Output backend: local USB DAC, DLNA MediaRenderer, or another Roo Bridge receiver.
+    pub output: OutputSettings,
     /// USB id of the DAC to use, empty for the first one.
     pub device: String,
     pub dsd: DsdMode,
@@ -358,6 +424,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             name: "rooNAA".into(),
+            output: OutputSettings::default(),
             device: String::new(),
             dsd: DsdMode::Auto,
             usb_period_us: 5000,
@@ -414,6 +481,14 @@ impl Settings {
             self.name = Self::default().name;
         }
         self.device.truncate(16);
+        self.output.dlna_name = self.output.dlna_name.chars().filter(|c| !c.is_control()).take(80).collect();
+        self.output.dlna_host = self.output.dlna_host.chars().filter(|c| !c.is_control()).take(80).collect();
+        self.output.dlna_control_url = self.output.dlna_control_url.chars().filter(|c| !c.is_control()).take(256).collect();
+        self.output.bridge_name = self.output.bridge_name.chars().filter(|c| !c.is_control()).take(80).collect();
+        self.output.bridge_host = self.output.bridge_host.chars().filter(|c| !c.is_control()).take(80).collect();
+        if self.output.bridge_port == 0 {
+            self.output.bridge_port = crate::wire::PORT;
+        }
         self.usb_buffer_ms = self.usb_buffer_ms.clamp(20, 500);
         self.usb_period_us = self.usb_period_us.clamp(1000, self.usb_buffer_ms * 500);
         self.relock_mute_ms = self.relock_mute_ms.min(3000);

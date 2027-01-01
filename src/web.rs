@@ -183,7 +183,7 @@ fn status(app: &App) -> Value {
         let s = &a.stream;
         let rate = s.format.frame_rate() as f64;
         let v = json!({
-            "origin": match a.from { Origin::Bridge => "bridge", Origin::Dlna => "dlna", Origin::Spotify => "spotify", Origin::Local => "local", Origin::Uac2 => "uac2" }, "rooplayer": a.rooplayer,
+            "origin": match a.from { Origin::Bridge => "bridge", Origin::Dlna => "dlna", Origin::Spotify => "spotify", Origin::Local => "local", Origin::Uac2 => "uac2", Origin::Loopback => "loopback" }, "rooplayer": a.rooplayer,
             "encoding": format!("{:?}", s.format.encoding), "dsd": s.format.encoding.is_dsd(), "rate": s.format.rate, "bits": a.bits,
             "state": format!("{:?}", s.state()).to_lowercase(), "position_s": s.played as f64 / rate,
             "buffer_ms": s.buffered() as f64 * 1000.0 / rate, "underruns": s.underruns,
@@ -245,6 +245,11 @@ pub fn change_settings(app: &Arc<App>, mut change: Value) -> Result<Value, Strin
         }
         if new.device != old.device {
             app.rescan.store(true, Ordering::SeqCst);
+        }
+        if new.output != old.output {
+            app.release_dac.store(true, Ordering::SeqCst);
+            app.rescan.store(true, Ordering::SeqCst);
+            app.caps_changed();
         }
         if new.dsd != old.dsd || new.name != old.name {
             app.caps_changed();
@@ -422,6 +427,7 @@ mod backup_tests {
             dlna: crate::dlna::Dlna::new(30),
             spotify: Default::default(),
             uac2: Default::default(),
+            loopback: Default::default(),
             naa: Default::default(),
             roon: Default::default(),
             local: Default::default(),
@@ -630,6 +636,8 @@ fn act(app: &Arc<App>, path: &str, body: &[u8]) -> Option<Result<Value, String>>
     };
     Some(match path {
         "/api/settings" => read_settings(app, body),
+        "/api/output/scan/dlna" => Ok(json!({ "ok": true, "devices": crate::forward::dlna_out::discover(Duration::from_millis(1800), &app.id) })),
+        "/api/output/scan/bridge" => Ok(json!({ "ok": true, "devices": crate::forward::bridge_out::discover(Duration::from_millis(1200), &app.id) })),
         "/api/defaults" => {
             let old = locked(&app.settings).clone();
             let all = Settings { network: old.network, wifi: old.wifi, ..Settings::default() };

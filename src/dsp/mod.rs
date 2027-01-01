@@ -426,6 +426,7 @@ impl App {
             // It has its own switch
             Origin::Spotify => settings.spotify.upsampling,
             Origin::Uac2 => settings.uac2.upsampling,
+            Origin::Loopback => false,
         };
         let chosen = if wanted { target(&settings, &device, locked(&self.speeds).as_ref(), source) } else { None };
         let Some((target, plan)) = chosen else {

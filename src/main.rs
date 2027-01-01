@@ -5,6 +5,7 @@ mod audio;
 mod control;
 mod dlna;
 mod dsp;
+pub mod forward;
 mod https;
 mod link;
 mod local;
@@ -82,6 +83,7 @@ pub enum Origin {
     Spotify,
     Local,
     Uac2,
+    Loopback,
 }
 
 /// An open stream and everything that belongs to it.
@@ -138,6 +140,7 @@ pub struct App {
     pub dlna: dlna::Dlna,
     pub spotify: spotify::Spotify,
     pub uac2: uac2::Uac2,
+    pub loopback: forward::loopback_in::Loopback,
     pub naa: naa::HqpNaa,
     pub roon: roon::RoonBridge,
     pub local: local::Local,
@@ -220,6 +223,7 @@ impl App {
             Origin::Spotify => &self.spotify.sink.gain,
             Origin::Local => &self.local.gain,
             Origin::Uac2 => &self.uac2.gain,
+            Origin::Loopback => &self.loopback.gain,
         }
     }
 
@@ -276,6 +280,7 @@ fn main() {
         dlna: dlna::Dlna::new(settings.dlna.start_volume),
         spotify: Default::default(),
         uac2: Default::default(),
+        loopback: Default::default(),
         naa: Default::default(),
         roon: Default::default(),
         local: Default::default(),
@@ -312,6 +317,7 @@ fn main() {
     start("dlna-search", Box::new(move |a| dlna::upnp::announce(a, web_port)));
     start("spotify", Box::new(spotify::supervise));
     start("uac2", Box::new(uac2::supervise));
+    start("loopback-in", Box::new(forward::loopback_in::supervise));
     start("naa", Box::new(naa::supervise));
     start("roon", Box::new(roon::supervise));
     start("local-play", Box::new(local::supervise));

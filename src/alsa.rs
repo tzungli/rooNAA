@@ -34,6 +34,21 @@ impl SampleFormat {
         self as u32 >= 48
     }
 
+    pub fn from_alsa(v: i64) -> Option<Self> {
+        match v {
+            2 => Some(Self::S16Le),
+            6 => Some(Self::S24Le),
+            10 => Some(Self::S32Le),
+            32 => Some(Self::S24Le3),
+            48 => Some(Self::DsdU8),
+            49 => Some(Self::DsdU16Le),
+            50 => Some(Self::DsdU32Le),
+            51 => Some(Self::DsdU16Be),
+            52 => Some(Self::DsdU32Be),
+            _ => None,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::S16Le => "S16_LE",
@@ -430,6 +445,14 @@ impl Ctl {
     }
 
     pub fn find_id(&self, target_name: &str) -> Option<CtlElemId> {
+        self.find_id_matching(target_name, None, None)
+    }
+
+    pub fn find_id_for_device(&self, target_name: &str, device: u32, subdevice: u32) -> Option<CtlElemId> {
+        self.find_id_matching(target_name, Some(device), Some(subdevice))
+    }
+
+    fn find_id_matching(&self, target_name: &str, device: Option<u32>, subdevice: Option<u32>) -> Option<CtlElemId> {
         let mut list = CtlElemList {
             offset: 0,
             space: 0,
@@ -453,7 +476,10 @@ impl Ctl {
         }
         for id in &ids[..list.used.min(n as u32) as usize] {
             let raw = id.name.split(|b| *b == 0).next().unwrap_or_default();
-            if raw == target_name.as_bytes() {
+            if raw == target_name.as_bytes()
+                && device.is_none_or(|d| id.device == d)
+                && subdevice.is_none_or(|s| id.subdevice == s)
+            {
                 return Some(*id);
             }
         }

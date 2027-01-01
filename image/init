@@ -15,6 +15,8 @@ say() { echo "$*" > /dev/kmsg; echo "$*" > /dev/tty1 2>/dev/null; }
 
 # Reports native DSD for Amanero boards whose firmware the kernel does not list
 modprobe snd-usb-audio quirk_flags=16d0:071a:dsd_raw
+# Virtual 768k/Native DSD512 loopback card for forwarding HQPlayer NAA & Roon Bridge to DLNA/Roo Bridge
+modprobe snd-aloop enable=1 pcm_substreams=1 id=rooLoopback 2>/dev/null || true
 for m in $(cat /etc/modules); do modprobe -q "$m" 2>/dev/null; done
 
 i=0
