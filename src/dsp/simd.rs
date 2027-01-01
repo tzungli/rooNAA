@@ -1,5 +1,7 @@
-//! Four numbers, or two of double precision, at a time: just what the modulators and filters need. NEON on the Raspberry Pi, plain arrays
+//! Four numbers, or two of double precision, at a time: just what the filters need. NEON on the Raspberry Pi, plain arrays
 //! elsewhere, so that the tests on a computer run the same code.
+
+#![allow(dead_code)]
 
 #[cfg(target_arch = "aarch64")]
 mod imp {
@@ -84,6 +86,12 @@ mod imp {
             unsafe { vst1q_f32(a.as_mut_ptr(), self.0) };
             a
         }
+        #[inline(always)]
+        pub fn bits(self) -> [u32; 4] {
+            let mut a = [0u32; 4];
+            unsafe { vst1q_u32(a.as_mut_ptr(), vreinterpretq_u32_f32(self.0)) };
+            a
+        }
         /// The four numbers of `self` stand for their places in both halves of the eight.
         #[inline(always)]
         pub fn pick(self, p: Pick) -> F4 {
@@ -125,8 +133,75 @@ mod imp {
             unsafe { D2(vld1q_f64(v.as_ptr())) }
         }
         #[inline(always)]
+        pub fn splat(v: f64) -> D2 {
+            unsafe { D2(vdupq_n_f64(v)) }
+        }
+        /// # Safety
+        /// `ptr` must be valid for reading 2 `f64` values.
+        #[inline(always)]
+        pub unsafe fn load(ptr: *const f64) -> D2 {
+            D2(vld1q_f64(ptr))
+        }
+        /// # Safety
+        /// `ptr` must be valid for writing 2 `f64` values.
+        #[inline(always)]
+        pub unsafe fn store(self, ptr: *mut f64) {
+            vst1q_f64(ptr, self.0);
+        }
+        #[inline(always)]
         pub fn add(self, o: D2) -> D2 {
             unsafe { D2(vaddq_f64(self.0, o.0)) }
+        }
+        #[inline(always)]
+        pub fn sub(self, o: D2) -> D2 {
+            unsafe { D2(vsubq_f64(self.0, o.0)) }
+        }
+        #[inline(always)]
+        pub fn mul(self, o: D2) -> D2 {
+            unsafe { D2(vmulq_f64(self.0, o.0)) }
+        }
+        /// `self + a * b`
+        #[inline(always)]
+        pub fn fma(self, a: D2, b: D2) -> D2 {
+            unsafe { D2(vfmaq_f64(self.0, a.0, b.0)) }
+        }
+        /// `self - a * b`
+        #[inline(always)]
+        pub fn fnma(self, a: D2, b: D2) -> D2 {
+            unsafe { D2(vfmsq_f64(self.0, a.0, b.0)) }
+        }
+        #[inline(always)]
+        pub fn abs(self) -> D2 {
+            unsafe { D2(vabsq_f64(self.0)) }
+        }
+        #[inline(always)]
+        pub fn neg(self) -> D2 {
+            unsafe { D2(vnegq_f64(self.0)) }
+        }
+        #[inline(always)]
+        pub fn max(self, o: D2) -> D2 {
+            unsafe { D2(vmaxq_f64(self.0, o.0)) }
+        }
+        #[inline(always)]
+        pub fn min(self, o: D2) -> D2 {
+            unsafe { D2(vminq_f64(self.0, o.0)) }
+        }
+        #[inline(always)]
+        pub fn lane0(self) -> f64 {
+            unsafe { vgetq_lane_f64::<0>(self.0) }
+        }
+        #[inline(always)]
+        pub fn lane1(self) -> f64 {
+            unsafe { vgetq_lane_f64::<1>(self.0) }
+        }
+        #[inline(always)]
+        pub fn min_lane(self) -> f64 {
+            self.lane0().min(self.lane1())
+        }
+        #[inline(always)]
+        pub fn any_exceeds(self, limit: f64) -> bool {
+            let a = self.abs();
+            !(a.lane0() <= limit && a.lane1() <= limit)
         }
         /// `self * by[I]`
         #[inline(always)]
@@ -369,6 +444,15 @@ mod imp {
             self.0
         }
         #[inline(always)]
+        pub fn bits(self) -> [u32; 4] {
+            [
+                self.0[0].to_bits(),
+                self.0[1].to_bits(),
+                self.0[2].to_bits(),
+                self.0[3].to_bits(),
+            ]
+        }
+        #[inline(always)]
         pub fn pick(self, p: Pick) -> F4 {
             map(|i| self.0[p.0[i] & 3])
         }
@@ -405,8 +489,75 @@ mod imp {
             D2(v)
         }
         #[inline(always)]
+        pub fn splat(v: f64) -> D2 {
+            D2([v, v])
+        }
+        /// # Safety
+        /// `ptr` must be valid for reading 2 `f64` values.
+        #[inline(always)]
+        pub unsafe fn load(ptr: *const f64) -> D2 {
+            D2([*ptr, *ptr.add(1)])
+        }
+        /// # Safety
+        /// `ptr` must be valid for writing 2 `f64` values.
+        #[inline(always)]
+        pub unsafe fn store(self, ptr: *mut f64) {
+            *ptr = self.0[0];
+            *ptr.add(1) = self.0[1];
+        }
+        #[inline(always)]
         pub fn add(self, o: D2) -> D2 {
             D2([self.0[0] + o.0[0], self.0[1] + o.0[1]])
+        }
+        #[inline(always)]
+        pub fn sub(self, o: D2) -> D2 {
+            D2([self.0[0] - o.0[0], self.0[1] - o.0[1]])
+        }
+        #[inline(always)]
+        pub fn mul(self, o: D2) -> D2 {
+            D2([self.0[0] * o.0[0], self.0[1] * o.0[1]])
+        }
+        /// `self + a * b`
+        #[inline(always)]
+        pub fn fma(self, a: D2, b: D2) -> D2 {
+            D2([a.0[0].mul_add(b.0[0], self.0[0]), a.0[1].mul_add(b.0[1], self.0[1])])
+        }
+        /// `self - a * b`
+        #[inline(always)]
+        pub fn fnma(self, a: D2, b: D2) -> D2 {
+            D2([(-a.0[0]).mul_add(b.0[0], self.0[0]), (-a.0[1]).mul_add(b.0[1], self.0[1])])
+        }
+        #[inline(always)]
+        pub fn abs(self) -> D2 {
+            D2([self.0[0].abs(), self.0[1].abs()])
+        }
+        #[inline(always)]
+        pub fn neg(self) -> D2 {
+            D2([-self.0[0], -self.0[1]])
+        }
+        #[inline(always)]
+        pub fn max(self, o: D2) -> D2 {
+            D2([self.0[0].max(o.0[0]), self.0[1].max(o.0[1])])
+        }
+        #[inline(always)]
+        pub fn min(self, o: D2) -> D2 {
+            D2([self.0[0].min(o.0[0]), self.0[1].min(o.0[1])])
+        }
+        #[inline(always)]
+        pub fn lane0(self) -> f64 {
+            self.0[0]
+        }
+        #[inline(always)]
+        pub fn lane1(self) -> f64 {
+            self.0[1]
+        }
+        #[inline(always)]
+        pub fn min_lane(self) -> f64 {
+            self.0[0].min(self.0[1])
+        }
+        #[inline(always)]
+        pub fn any_exceeds(self, limit: f64) -> bool {
+            !(self.0[0].abs() <= limit && self.0[1].abs() <= limit)
         }
         #[inline(always)]
         pub fn times<const I: i32>(self, by: D2) -> D2 {

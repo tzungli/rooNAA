@@ -18,8 +18,8 @@
 
 - **六大音源常駐並存（後來先播）＋獨立專輯庫**：[rooPlayer](https://github.com/tzungli/roop2) 的 Roo Bridge、**HQPlayer NAA**（原樣直通 DAC）、**Roon Bridge**、**獨立專輯庫與音樂資料夾管理**（封面牆＋分頁＋搜尋、USB 外接碟、NAS SMB 自動探索掛載）、DLNA／UPnP，以及 Spotify Connect；無須手動切換模式，後來播放者自動接手 DAC。
 - **Diretta 風格極淨微封包傳輸＋Roo Bridge v1 抗掉包優化**：支援 `50–500 µs`（`2–20 kHz`）單微封包 Cycle Time 調諧、有線網卡硬體**一包一喚醒（1-packet-per-IRQ）**、**一鍵自動尋找最佳週期（Auto Calibration）**、**`nohz_full` 核心完全隔離**，並升級 ARMv8 硬體 CRC-32、單次取鎖收包、DSCP EF QoS 與可選 1-of-8 XOR FEC 0-RTT 抗掉包。
-- **樹莓派 8 款黃金陣容升頻濾波器**（預設關閉）：完整移植 rooPlayer v0.4.1 全線旗艦濾波器，含原創 **高斯精粹（線性／中間／最小，Nyquist `-280 ~ -317.5 dB`）** 與 **高斯短階・中間**，搭配 4 款 DSD 調變器（最高 PCM 384 kHz / DSD512，預設餘量 `−3 dB` 高電平零壓縮）。
-- **用網頁設定**：手機或電腦都能操作，不必接鍵盤與螢幕。
+- **樹莓派 8 款黃金陣容升頻濾波器＋6 款 ARM64 NEON 極速 DSD 調變器**（預設關閉）：完整移植 rooPlayer v0.4.1 全線旗艦濾波器與 6 款調變器（`Sdm5` / `Sdm7` / `Ec5` / `Ec7` / `MASH-7` / `CASCADE-7`），針對樹莓派 4 Cortex-A72 打造 16-bit 矩陣超前預展開、純 NEON `F4`/`Order`/`Pick` Trellis、8-bit L1 查表 63-tap 高斯 FIR 與雙相位 NEON FFT 複數乘加，最高支援 PCM 384 kHz / DSD512（預設餘量 `−3 dB` 高電平零壓縮）。
+- **用網頁設定**：手機或電腦都能操作，不必接鍵盤與螢幕（v0.7.1 優化桌面版面比例：左側播放資訊精簡至 80% 寬度，右側設定區字級與間距更俐落易讀）。
 - **可以直接拔電**：系統在記憶體中執行，記憶卡平常是唯讀。
 
 > [!NOTE]
@@ -153,7 +153,7 @@ flowchart LR
 
 - PCM 最高到 384 kHz，DSD 最高到 DSD512，預設音量餘量 `−3 dB`（高電平 100% 無壓縮線性運作），跨家族（48 kHz → 44.1 kHz 家族 DSD）第二級濾波器已升級至 48-tap / β=16.5。
 - 用於音樂播放（專輯庫／USB／NAS／本機資料夾）、DLNA 與 Spotify Connect。Spotify Connect 要在「音源」分頁另外開啟；rooPlayer 的音訊不在樹莓派升頻。
-- 內建 **8 款黃金陣容數位升頻濾波器**（完整移植自 rooPlayer v0.4.1），針對樹莓派 4 採 2× FFT 分段捲積＋多級半帶倍頻架構最佳化：
+- 內建 **8 款黃金陣容數位升頻濾波器**（完整移植自 rooPlayer v0.4.1），針對樹莓派 4 採 2× FFT 分段捲積（ARM64 NEON 雙相位單次掃描複數乘加 `vld2q_f64`/`vfmaq_f64`）＋多級半帶倍頻＋48-tap 跨家族 NEON `D2` 內積最佳化，且對稱長階濾波器（`SincM`／`PolyExt3`）以偶對稱鏡像大幅縮短切換初始化時間：
 
 | 濾波器 | 20 kHz | 22.05 kHz (Nyquist) | 24 kHz | 相位與特性 |
 | :--- | :---: | :---: | :---: | :--- |
@@ -166,6 +166,10 @@ flowchart LR
 | **深度切趾・長階** | `0.000 dB` | **`-289.3 dB`** | `-290+ dB` | 線性相位，深度切趾長階磚牆 |
 | **百萬階・磚牆** | `0.000 dB` | **`-280.5 dB`** | `-304.9 dB` | 線性相位，極致陡降 22 kHz 完整頻寬 |
 
+- 內建 **6 款 ARM64 NEON 極速 DSD 調變器**（`turbo.rs` 專為樹莓派 4 Cortex-A72 打造，零音質劣化）：
+  - **5 階／7 階標準（`Sdm5` / `Sdm7`）**與 **CASCADE-7**：採 16-bit 矩陣超前預展開＋`f64`（`D2`）雙精度狀態＋4-bit 整數 `I4` 查表＋16 筆批次 NEON dither，徹底打破串列相依瓶頸。
+  - **5 階／7 階超淨補償（`Ec5` / `Ec7`）**：全暫存器常駐 `F4`（`float32x4_t`）＋純 NEON `Order` Top-4 排序網路＋單指令 `vqtbl1q_u8` 洗牌＋雙鏈穿插排程。
+  - **MASH-7（雙級 7+7）**：Stage 1 採 `Direct<7, 4>` 矩陣預展開、63-tap 高斯 FIR 改 16 KB L1 常駐 8-bit 查表（每樣本 8 次查表加法，與 `f64` 卷積位元級等價）、Stage 2 採 inline 純 NEON `Paths<7>`，徹底消除多執行緒搶核。
 - 樹莓派能跑到哪個規格，取決於選擇的組合。請先按「測試這台樹莓派的速度」，跑不動的組合會標示出來。
 
 ### 傳輸與極淨微封包
@@ -224,7 +228,7 @@ Soloist 每一版都有使用期限，到期後要下載新版再上傳，網頁
 - `src/`：接收端程式與網頁伺服器。`web/index.html`：設定網頁。
 - `src/dlna/`：DLNA 播放。`upnp.rs` 是搜尋、描述、指令與事件；`mod.rs` 是播放與換曲；`http.rs`、`decode.rs`、`dsd.rs` 是讀檔與解碼（Symphonia，MPL-2.0）。
 - `src/local/`：音樂播放與獨立專輯庫。`storage.rs` 負責 USB 唯讀自動掛載／安全退出、SMB/CIFS 掛載、區網掃描與純 Rust SMB2/3 共享清單查詢；`library.rs` 負責專輯庫索引、封面壓縮快取與搜尋；`tags.rs` 負責快速讀取內嵌 `Disc / Track` 與自然檔名排序；`mod.rs` 負責播放佇列、無縫換曲與瀏覽器邊傳邊播串流。
-- `src/dsp/`：把 44.1 到 96 kHz 的 PCM 升頻成 PCM（到 384 kHz）或 DSD（到 DSD512），預設關閉。只用於 rooPlayer 以外的來源，rooPlayer 與 HQPlayer NAA 的音訊一律原樣輸出。`filter.rs` 是 8 款黃金陣容升頻濾波器，`modulator.rs` 是 DSD 調變器，`speed.rs` 是網頁上的速度測試，都移植自 rooPlayer 的 `roo-dsp`；`mod.rs` 決定輸出格式並接進播放流程。
+- `src/dsp/`：把 44.1 到 96 kHz 的 PCM 升頻成 PCM（到 384 kHz）或 DSD（到 DSD512），預設關閉。只用於 rooPlayer 以外的來源，rooPlayer 與 HQPlayer NAA 的音訊一律原樣輸出。`filter.rs` 是 8 款黃金陣容升頻濾波器（含 ARM64 NEON 雙相位 FFT 複數乘加與 `D2` 跨家族內積），`modulator.rs` / `mash7.rs` / `cascade7.rs` / `turbo.rs` 是 6 款 DSD 調變器與 Cortex-A72 NEON 極速核心，`speed.rs` 是網頁上的速度測試；`mod.rs` 決定輸出格式並接進播放流程。
 - `src/dsp/cut.rs`：升頻成 DSD 時，暫停與停止的淡入淡出。DSD 不能調音量，所以把那一小段重新調變，再找兩邊累計值相同的位置接回去。PCM 的淡入淡出在 `src/stream.rs`；原生 DSD 與 DoP 不處理。
 - `src/network.rs`：Jumbo Frame 的網路驅動與 Wi-Fi，都預設關閉，關閉時不載入任何東西。
 - `extras/`：這兩項功能用到的檔案，包在主程式裡，所以網頁更新就能送達。`build-driver.sh` 與 `build-wifi.sh` 在 Ubuntu 26.04 的容器內重新製作 `extras/built/`。核心換版時兩個都要重做。授權在 `extras/LICENSES.txt`。

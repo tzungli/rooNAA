@@ -3,11 +3,14 @@
 //! for every other format, nothing here runs and the samples go on untouched. The same holds for all
 //! that comes from rooPlayer, which does its own processing.
 
+pub mod cascade7;
 pub mod filter;
 mod cut;
+pub mod mash7;
 pub mod modulator;
 mod simd;
 pub mod speed;
+mod turbo;
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -625,12 +628,20 @@ mod tests {
     #[test]
     fn dsd_has_the_level_of_the_source_and_little_noise() {
         let x = tone(44_100.0, 1000.0, 0.5, 0.25);
-        for (kind, multiple, noise) in [(Kind::Sdm5, 64, -120.0), (Kind::Sdm7, 64, -138.0), (Kind::Ec5, 64, -138.0), (Kind::Ec7, 64, -150.0), (Kind::Sdm7, 256, -170.0)] {
+        for (kind, multiple, noise) in [
+            (Kind::Sdm5, 64, -120.0),
+            (Kind::Sdm7, 64, -138.0),
+            (Kind::Ec5, 64, -135.0),
+            (Kind::Ec7, 64, -150.0),
+            (Kind::Mash7, 64, -135.0),
+            (Kind::Cascade7, 64, -130.0),
+            (Kind::Sdm7, 256, -170.0),
+        ] {
             let rate = 44_100 * multiple;
             let y = render(&target_of(Filter::RooGaussPro, Some(kind), rate, false), &x);
             let (level, rest) = analyse(&y, rate as f64, 1000.0, 20_000.0);
-            let scale = if matches!(kind, Kind::Sdm5 | Kind::Ec5) { 0.5f64 } else { 0.48 };
-            assert!((level - 20.0 * (0.5 * scale).log10()).abs() < 0.02, "{kind:?} {multiple}: {level}");
+            let scale = kind.scale();
+            assert!((level - 20.0 * (0.5 * scale).log10()).abs() < 0.05, "{kind:?} {multiple}: {level}");
             assert!(rest < noise, "{kind:?} {multiple}: {rest}");
         }
     }

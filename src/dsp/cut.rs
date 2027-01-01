@@ -59,12 +59,14 @@ impl Lately {
         }
         let width = (t.multiple() / BEFORE_BITS) as usize;
         // The simpler ones do this quickly. They have the same level
-        let (kind, late) = match t.kind? {
-            Kind::Sdm5 => (Kind::Sdm5, false),
-            Kind::Sdm7 => (Kind::Sdm7, false),
-            Kind::Ec5 => (Kind::Sdm5, true),
-            Kind::Ec7 => (Kind::Sdm7, true),
+        let target_kind = t.kind?;
+        let kind = match target_kind {
+            Kind::Sdm5 | Kind::Ec5 => Kind::Sdm5,
+            Kind::Sdm7 | Kind::Ec7 => Kind::Sdm7,
+            Kind::Mash7 => Kind::Mash7,
+            Kind::Cascade7 => Kind::Cascade7,
         };
+        let delay_bits = if kind == target_kind { 0 } else { target_kind.delay_bits() };
         let (skipped, count, overlap) = (frames(t, WARM), frames(t, PIECE), frames(t, OVERLAP));
         let make = |c: usize| {
             let old = old.chunks_exact(8).map(|f| u32::from_be_bytes([f[4 * c], f[4 * c + 1], f[4 * c + 2], f[4 * c + 3]]));
@@ -85,11 +87,20 @@ impl Lately {
                 Second::new(t.cross).run(x, &mut samples);
                 let word = 32 / width;
                 Modulator::new(kind, t.multiple(), 0x524F_4F4E_4110 + c as u64).run(&samples[..samples.len() / word * word], width, &mut bits);
-                if late {
-                    // The others decide 24 bits later
-                    let mut before = 0xAAAA_AAAAu32;
-                    for b in &mut bits {
-                        (before, *b) = (*b, before << 8 | *b >> 24);
+                if delay_bits > 0 {
+                    // Align fast fade modulator with trellis / two-stage pipeline latency
+                    let shift_words = delay_bits / 32;
+                    let shift_rem = delay_bits % 32;
+                    let fill = 0xAAAA_AAAAu32;
+                    let orig = bits.clone();
+                    for i in 0..bits.len() {
+                        let hi = if i >= shift_words { orig[i - shift_words] } else { fill };
+                        bits[i] = if shift_rem == 0 {
+                            hi
+                        } else {
+                            let prev = if i > shift_words { orig[i - shift_words - 1] } else { fill };
+                            (prev << (32 - shift_rem)) | (hi >> shift_rem)
+                        };
                     }
                 }
                 bits[skipped..skipped + count].to_vec()
@@ -297,7 +308,14 @@ mod tests {
 
     #[test]
     fn upsampled_dsd_pauses_without_a_click() {
-        for (kind, multiple, cross) in [(Kind::Sdm5, 64, false), (Kind::Ec7, 64, false), (Kind::Sdm7, 256, false), (Kind::Ec5, 128, true)] {
+        for (kind, multiple, cross) in [
+            (Kind::Sdm5, 64, false),
+            (Kind::Ec7, 64, false),
+            (Kind::Sdm7, 256, false),
+            (Kind::Ec5, 128, true),
+            (Kind::Mash7, 64, false),
+            (Kind::Cascade7, 64, false),
+        ] {
             let rate = 44_100.0 * multiple as f64;
             let whole = click(&play(kind, multiple, cross, false, true).0, rate);
             let hard = click(&play(kind, multiple, cross, true, false).0, rate);

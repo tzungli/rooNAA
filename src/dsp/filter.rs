@@ -129,6 +129,17 @@ impl Filter {
                 let half = self.half();
                 let half_f = half as f64;
                 let for_db = |db: f64| 0.1102 * (db - 8.7);
+                let (beta, inv_i0) = match self {
+                    Self::PolyExt3 => {
+                        let b = for_db(275.0);
+                        (b, 1.0 / bessel_i0(b))
+                    }
+                    Self::SincM => {
+                        let b = for_db(270.0);
+                        (b, 1.0 / bessel_i0(b))
+                    }
+                    _ => (0.0, 0.0),
+                };
                 let eval = |at: f64| -> f64 {
                     if at.abs() > half_f {
                         return 0.0;
@@ -139,25 +150,46 @@ impl Filter {
                             sinc(2.0 * 0.456 * at) * (-0.5 * (u / 0.215).powi(2)).exp()
                         }
                         Self::PolyExt3 => {
-                            let beta = for_db(275.0);
                             sinc(2.0 * 0.4825 * at)
                                 * bessel_i0(beta * (1.0 - u * u).max(0.0).sqrt())
-                                / bessel_i0(beta)
+                                * inv_i0
                         }
                         Self::SincM => {
-                            let beta = for_db(270.0);
                             sinc(2.0 * 0.4993 * at)
                                 * bessel_i0(beta * (1.0 - u * u).max(0.0).sqrt())
-                                / bessel_i0(beta)
+                                * inv_i0
                         }
                         _ => unreachable!(),
                     }
                 };
                 if self.minimum_phase() {
                     let l = half * ratio;
-                    let h_lin: Vec<f64> = (0..=2 * l).map(|i| eval((i as f64 - l as f64) / ratio as f64)).collect();
+                    let mut h_lin = vec![0.0; 2 * l + 1];
+                    for i in 0..=l {
+                        let v = eval((i as f64 - l as f64) / ratio as f64);
+                        h_lin[i] = v;
+                        h_lin[2 * l - i] = v;
+                    }
                     let h_mp = minimum_phase_with_floor(&h_lin, 1e-16);
                     split_and_norm(&h_mp, half, 0)
+                } else if ratio == 2 {
+                    // Exploit exact even symmetry eval(-at) == eval(at) to halve bessel_i0/sinc work
+                    let len = 2 * half + 1;
+                    let mut r0 = vec![0.0; len];
+                    for k in 0..=half {
+                        let v = eval(k as f64 - half_f);
+                        r0[k] = v;
+                        r0[2 * half - k] = v;
+                    }
+                    let mut r1 = vec![0.0; len];
+                    for k in 0..half {
+                        let v = eval(k as f64 - half_f + 0.5);
+                        r1[k] = v;
+                        r1[2 * half - 1 - k] = v;
+                    }
+                    normalize_dc(&mut r0);
+                    normalize_dc(&mut r1);
+                    Rows { rows: vec![r0, r1], after: half }
                 } else {
                     let len = 2 * half + 1;
                     let mut rows: Vec<Vec<f64>> = (0..ratio)
@@ -205,19 +237,21 @@ fn slepian_gauss_proto(half_in: usize, ratio: usize, fc: f64, alpha: f64, beta: 
     let l = half_in * ratio;
     let half_f = half_in as f64;
     let inv_i0 = 1.0 / bessel_i0(beta);
-    (0..=2 * l)
-        .map(|i| {
-            let at = (i as f64 - l as f64) / ratio as f64;
-            let u = at / half_f;
-            if u.abs() >= 1.0 {
-                0.0
-            } else {
-                let w_g = (-alpha * u * u).exp();
-                let w_s = bessel_i0(beta * (1.0 - u * u).sqrt()) * inv_i0;
-                2.0 * fc * sinc(2.0 * fc * at) * w_g * w_s
-            }
-        })
-        .collect()
+    let mut h = vec![0.0; 2 * l + 1];
+    for i in 0..=l {
+        let at = (i as f64 - l as f64) / ratio as f64;
+        let u = at / half_f;
+        let v = if u.abs() >= 1.0 {
+            0.0
+        } else {
+            let w_g = (-alpha * u * u).exp();
+            let w_s = bessel_i0(beta * (1.0 - u * u).sqrt()) * inv_i0;
+            2.0 * fc * sinc(2.0 * fc * at) * w_g * w_s
+        };
+        h[i] = v;
+        h[2 * l - i] = v;
+    }
+    h
 }
 
 /// Exact linear discrete convolution of two finite prototypes via FFT.
@@ -319,16 +353,98 @@ fn turned<const M: usize>(rows: &[Vec<f64>]) -> Vec<[D2; M]> {
     (0..rows[0].len()).map(|k| std::array::from_fn(|i| D2::new([rows[2 * i][k], rows[2 * i + 1][k]]))).collect()
 }
 
-/// `sum a(i) b(i)`
+/// `sum a(i) b(i)` using 4-way unrolled `D2` (`float64x2_t` NEON FMA on ARM64).
 #[inline]
 fn dot(a: &[f64], b: &[f64]) -> f64 {
-    let mut t = [0.0; 8];
-    for (x, y) in a.chunks_exact(8).zip(b.chunks_exact(8)) {
-        for i in 0..8 {
-            t[i] = if cfg!(target_arch = "aarch64") { x[i].mul_add(y[i], t[i]) } else { t[i] + x[i] * y[i] };
+    let n = a.len().min(b.len());
+    let mut t0 = D2::splat(0.0);
+    let mut t1 = D2::splat(0.0);
+    let mut t2 = D2::splat(0.0);
+    let mut t3 = D2::splat(0.0);
+    let a_ptr = a.as_ptr();
+    let b_ptr = b.as_ptr();
+    let mut i = 0usize;
+    unsafe {
+        while i + 8 <= n {
+            t0 = t0.fma(D2::load(a_ptr.add(i)), D2::load(b_ptr.add(i)));
+            t1 = t1.fma(D2::load(a_ptr.add(i + 2)), D2::load(b_ptr.add(i + 2)));
+            t2 = t2.fma(D2::load(a_ptr.add(i + 4)), D2::load(b_ptr.add(i + 4)));
+            t3 = t3.fma(D2::load(a_ptr.add(i + 6)), D2::load(b_ptr.add(i + 6)));
+            i += 8;
+        }
+        while i + 2 <= n {
+            t0 = t0.fma(D2::load(a_ptr.add(i)), D2::load(b_ptr.add(i)));
+            i += 2;
         }
     }
-    t.iter().sum()
+    let sum = t0.add(t1).add(t2.add(t3));
+    let mut acc = sum.lane0() + sum.lane1();
+    while i < n {
+        acc = a[i].mul_add(b[i], acc);
+        i += 1;
+    }
+    acc
+}
+
+/// Dual-phase complex multiply-accumulate:
+/// `w0[k] += x[k] * h0[k]` and `w1[k] += x[k] * h1[k]` in a single pass over `x`,
+/// halving L2/memory bandwidth for `past` spectra and using ARM64 NEON `vld2q_f64`/`vfmaq_f64`.
+#[inline]
+fn cmac_dual(
+    w0: &mut [Complex<f64>],
+    w1: &mut [Complex<f64>],
+    x: &[Complex<f64>],
+    h0: &[Complex<f64>],
+    h1: &[Complex<f64>],
+) {
+    let n = w0.len().min(w1.len()).min(x.len()).min(h0.len()).min(h1.len());
+    #[cfg(target_arch = "aarch64")]
+    {
+        use core::arch::aarch64::*;
+        let mut i = 0usize;
+        unsafe {
+            let x_ptr = x.as_ptr() as *const f64;
+            let h0_ptr = h0.as_ptr() as *const f64;
+            let h1_ptr = h1.as_ptr() as *const f64;
+            let w0_ptr = w0.as_mut_ptr() as *mut f64;
+            let w1_ptr = w1.as_mut_ptr() as *mut f64;
+            while i + 2 <= n {
+                let off = 2 * i;
+                let xv = vld2q_f64(x_ptr.add(off));
+                let h0v = vld2q_f64(h0_ptr.add(off));
+                let h1v = vld2q_f64(h1_ptr.add(off));
+                let w0v = vld2q_f64(w0_ptr.add(off));
+                let w1v = vld2q_f64(w1_ptr.add(off));
+
+                let w0_re = vfmsq_f64(vfmaq_f64(w0v.0, xv.0, h0v.0), xv.1, h0v.1);
+                let w0_im = vfmaq_f64(vfmaq_f64(w0v.1, xv.0, h0v.1), xv.1, h0v.0);
+                let w1_re = vfmsq_f64(vfmaq_f64(w1v.0, xv.0, h1v.0), xv.1, h1v.1);
+                let w1_im = vfmaq_f64(vfmaq_f64(w1v.1, xv.0, h1v.1), xv.1, h1v.0);
+
+                vst2q_f64(w0_ptr.add(off), float64x2x2_t(w0_re, w0_im));
+                vst2q_f64(w1_ptr.add(off), float64x2x2_t(w1_re, w1_im));
+                i += 2;
+            }
+        }
+        while i < n {
+            let xv = x[i];
+            let h0v = h0[i];
+            let h1v = h1[i];
+            w0[i].re = xv.im.mul_add(-h0v.im, xv.re.mul_add(h0v.re, w0[i].re));
+            w0[i].im = xv.im.mul_add(h0v.re, xv.re.mul_add(h0v.im, w0[i].im));
+            w1[i].re = xv.im.mul_add(-h1v.im, xv.re.mul_add(h1v.re, w1[i].re));
+            w1[i].im = xv.im.mul_add(h1v.re, xv.re.mul_add(h1v.im, w1[i].im));
+            i += 1;
+        }
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        for i in 0..n {
+            let xv = x[i];
+            w0[i] += xv * h0[i];
+            w1[i] += xv * h1[i];
+        }
+    }
 }
 
 /// Everything about a filter that can be shared and kept.
@@ -409,7 +525,7 @@ pub struct Upsampler {
     /// Spectra of the last blocks, the newest at `newest`.
     past: Vec<Vec<Complex<f64>>>,
     newest: usize,
-    work: Vec<Complex<f64>>,
+    work: [Vec<Complex<f64>>; 2],
     scratch: Vec<Complex<f64>>,
 }
 
@@ -430,7 +546,7 @@ impl Upsampler {
             window: vec![none; size],
             past: vec![vec![none; size]; parts],
             newest: 0,
-            work: vec![none; size],
+            work: [vec![none; size], vec![none; size]],
             scratch: vec![none; scratch],
             design,
         }
@@ -486,7 +602,8 @@ impl Upsampler {
             for ((h, l), r) in rows.chunks_exact(8).zip(l.chunks_exact(8)).zip(r.chunks_exact(8)) {
                 for (t, x) in t.iter_mut().zip([l, r]) {
                     for i in 0..4 {
-                        t[i] = t[i].plus::<0>(h[2 * i], D2::new([x[2 * i], x[2 * i + 1]])).plus::<1>(h[2 * i + 1], D2::new([x[2 * i], x[2 * i + 1]]));
+                        let vx = D2::new([x[2 * i], x[2 * i + 1]]);
+                        t[i] = t[i].plus::<0>(h[2 * i], vx).plus::<1>(h[2 * i + 1], vx);
                     }
                 }
             }
@@ -511,24 +628,27 @@ impl Upsampler {
         there.process_with_scratch(&mut self.past[self.newest], &mut self.scratch);
         let from = self.twice[0].len();
         self.twice.iter_mut().for_each(|o| o.resize(from + block * 2, 0.0));
-        for (p, row) in rows.iter().enumerate() {
-            self.work.fill(Complex::new(0.0, 0.0));
-            for (i, h) in row.chunks_exact(2 * block).enumerate() {
-                let x = &self.past[(self.newest + i) % parts];
-                for ((w, x), h) in self.work.iter_mut().zip(x).zip(h) {
-                    if cfg!(target_arch = "aarch64") {
-                        w.re = x.im.mul_add(-h.im, x.re.mul_add(h.re, w.re));
-                        w.im = x.im.mul_add(h.re, x.re.mul_add(h.im, w.im));
-                    } else {
-                        *w += x * h;
-                    }
-                }
-            }
-            back.process_with_scratch(&mut self.work, &mut self.scratch);
-            for (i, v) in self.work[block..].iter().enumerate() {
-                self.twice[0][from + i * 2 + p] = v.re;
-                self.twice[1][from + i * 2 + p] = v.im;
-            }
+        let [work0, work1] = &mut self.work;
+        work0.fill(Complex::new(0.0, 0.0));
+        work1.fill(Complex::new(0.0, 0.0));
+        let fft_len = 2 * block;
+        let row0 = &rows[0];
+        let row1 = &rows[1];
+        for i in 0..parts {
+            let x = &self.past[(self.newest + i) % parts];
+            let off = i * fft_len;
+            cmac_dual(work0, work1, x, &row0[off..off + fft_len], &row1[off..off + fft_len]);
+        }
+        back.process_with_scratch(work0, &mut self.scratch);
+        back.process_with_scratch(work1, &mut self.scratch);
+        for i in 0..block {
+            let v0 = work0[block + i];
+            let v1 = work1[block + i];
+            let dst = from + i * 2;
+            self.twice[0][dst] = v0.re;
+            self.twice[0][dst + 1] = v1.re;
+            self.twice[1][dst] = v0.im;
+            self.twice[1][dst + 1] = v1.im;
         }
     }
 }

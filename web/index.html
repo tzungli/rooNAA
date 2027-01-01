@@ -14,61 +14,62 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,"N
 header{position:sticky;top:0;z-index:2;display:grid;grid-template-columns:54px 1fr auto;align-content:center;align-items:center;gap:0 12px;min-height:60px;padding:6px 24px;background:var(--bg);border-bottom:1px solid var(--line)}
 main{width:100%;max-width:none;margin:0;padding:20px 24px 48px}
 h1{font-size:19px;line-height:1.25;margin:0;overflow-wrap:anywhere}
-h2{font-size:19px;line-height:1.3;margin:0 0 8px}
+h2{font-size:16px;line-height:1.3;margin:0 0 6px}
 header img{grid-row:1/3}
 header span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;grid-area:2/2;color:var(--dim);font-size:12.5px;line-height:1.3}
 .hdr-actions{grid-area:1/3/3/4;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .hdr-actions button{white-space:nowrap}
-section{background:var(--card);border-radius:3px;padding:20px 24px 14px;margin-bottom:14px}
+section{background:var(--card);border-radius:3px;padding:16px 20px 12px;margin-bottom:12px}
+#cols>div{font-size:13px;line-height:1.5}
 .dim{color:var(--dim)}
 .bad{color:var(--bad)}.ok{color:var(--ok)}
 
 /* What plays: takes its hue from the cover (--h, --c), never its lightness, so that the text stays readable */
-#panel{background:var(--panel);padding:20px;transition:background-color .6s}
+#panel{background:var(--panel);padding:16px;font-size:12.5px;line-height:1.45;transition:background-color .6s}
 @supports (color:oklch(0 0 0)){
 #panel{--panel:oklch(.925 calc(.024*var(--c)) var(--h));--ink:oklch(.48 calc(.115*var(--c)) var(--h));--ring:oklch(.8 calc(.06*var(--c)) var(--h));--dim:oklch(.45 calc(.03*var(--c)) var(--h))}
 @media (prefers-color-scheme:dark){#panel{--panel:oklch(.25 calc(.032*var(--c)) var(--h));--ink:oklch(.79 calc(.095*var(--c)) var(--h));--ring:oklch(.45 calc(.06*var(--c)) var(--h));--dim:oklch(.77 calc(.03*var(--c)) var(--h))}}}
-#cover{width:min(100%,44vh);aspect-ratio:1;display:grid;place-items:center;margin-bottom:16px}
+#cover{width:min(100%,35vh);aspect-ratio:1;display:grid;place-items:center;margin-bottom:13px}
 #cover:has(img:not([hidden])){aspect-ratio:auto}
-#cover img{width:100%;height:auto;max-height:44vh;object-fit:contain;object-position:0}
+#cover img{width:100%;height:auto;max-height:35vh;object-fit:contain;object-position:0}
 #cover img:not([hidden])+svg{display:none}
 #cover svg{width:100%;height:100%;padding:22%;background:var(--ring);fill:none;stroke:var(--dim);stroke-width:1.5}
-#idle{display:block;width:min(72%,230px);height:auto;margin:14px auto 18px}
+#idle{display:block;width:min(72%,184px);height:auto;margin:10px auto 14px}
 #words{min-width:0;overflow-wrap:anywhere}
-#songTitle{font-size:25px;font-weight:700;line-height:1.28}
-#songTitle.long{font-size:19px}
-#songArtist{font-size:16px;margin-top:4px}
-#songTime{display:flex;justify-content:space-between;color:var(--dim);font-variant-numeric:tabular-nums;font-size:13px;margin-top:4px}
+#songTitle{font-size:20px;font-weight:700;line-height:1.28}
+#songTitle.long{font-size:15.5px}
+#songArtist{font-size:13px;margin-top:3px}
+#songTime{display:flex;justify-content:space-between;color:var(--dim);font-variant-numeric:tabular-nums;font-size:11px;margin-top:3px}
 #songLink{color:inherit}
-#controls{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 14px;margin-top:14px}
-#controls button{width:48px;height:48px;padding:0;border-radius:50%;background:none;display:grid;place-items:center}
-#controls svg{width:26px;height:26px;fill:currentColor}
-#controls #playPause{width:60px;height:60px;background:var(--ink);color:var(--panel)}
-#controls #playPause svg{width:30px;height:30px}
+#controls{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 11px;margin-top:11px}
+#controls button{width:38px;height:38px;min-height:0;padding:0;border-radius:50%;background:none;display:grid;place-items:center}
+#controls svg{width:21px;height:21px;fill:currentColor}
+#controls #playPause{width:48px;height:48px;background:var(--ink);color:var(--panel)}
+#controls #playPause svg{width:24px;height:24px}
 #controls button:disabled{opacity:.3}
 #controls button:focus-visible{outline-color:var(--ink)}
-#controlNote{flex:1 0 100%;margin:2px 0 0;text-align:center;font-size:13px;line-height:1.45}
-.now{font-size:15px;font-weight:600;display:flex;align-items:center;gap:9px}
-.now::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--dim)}
+#controlNote{flex:1 0 100%;margin:2px 0 0;text-align:center;font-size:11px;line-height:1.4}
+.now{font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:7px}
+.now::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--dim)}
 .now.on{color:var(--ink)}.now.on::before{background:var(--ink)}
 .now.bad::before{background:var(--bad)}
-:where(#player:has(>#song:not([hidden]),>#controls:not([hidden])))+#signal{margin-top:16px}
-#player:has(>#song[hidden])+#signal .now{font-size:21px}
-#path{list-style:none;margin:16px 0 0;padding:0}
-#path li{display:flex;gap:14px;position:relative;padding-bottom:18px;min-width:0}
-#path li:last-child{padding-bottom:4px}
-#path li:not(:last-child)::after{content:"";position:absolute;left:21px;top:44px;bottom:0;width:2px;background:var(--ring)}
-#path i{flex:none;width:44px;height:44px;border-radius:50%;border:2px solid var(--ring);display:grid;place-items:center;font:700 11.5px/1 system-ui,sans-serif}
+:where(#player:has(>#song:not([hidden]),>#controls:not([hidden])))+#signal{margin-top:13px}
+#player:has(>#song[hidden])+#signal .now{font-size:17px}
+#path{list-style:none;margin:13px 0 0;padding:0}
+#path li{display:flex;gap:11px;position:relative;padding-bottom:14px;min-width:0}
+#path li:last-child{padding-bottom:3px}
+#path li:not(:last-child)::after{content:"";position:absolute;left:17px;top:36px;bottom:0;width:2px;background:var(--ring)}
+#path i{flex:none;width:36px;height:36px;border-radius:50%;border:2px solid var(--ring);display:grid;place-items:center;font:700 10px/1 system-ui,sans-serif}
 #path li.on i{border-color:var(--ink);color:var(--ink)}
 #path li.on::after{background:var(--ink)!important}
 #path span{min-width:0;overflow-wrap:anywhere;padding-top:1px}
-#path b{display:block;line-height:1.4}
-#path small{display:block;color:var(--dim);font-size:13px;line-height:1.45}
+#path b{display:block;font-size:12.5px;line-height:1.38}
+#path small{display:block;color:var(--dim);font-size:11px;line-height:1.4}
 #path li.bad b{color:var(--bad)}
-#more{margin-top:12px;border-top:1px solid var(--ring);padding-top:4px}
-#more summary{color:var(--dim);font-size:13px}
-#stats{margin:6px 0 0;font-size:13px;font-variant-numeric:tabular-nums}
-#stats div{display:flex;justify-content:space-between;gap:12px;padding:4px 0}
+#more{margin-top:10px;border-top:1px solid var(--ring);padding-top:3px}
+#more summary{color:var(--dim);font-size:11px;padding:7px 0}
+#stats{margin:4px 0 0;font-size:11px;font-variant-numeric:tabular-nums}
+#stats div{display:flex;justify-content:space-between;gap:10px;padding:3px 0}
 #stats dt{color:var(--dim);flex:none}
 #stats dd{margin:0;text-align:right;overflow-wrap:anywhere;min-width:0}
 
@@ -79,13 +80,13 @@ section{background:var(--card);border-radius:3px;padding:20px 24px 14px;margin-b
 #panel .bar{background:var(--ring)}#panel .bar i{background:var(--ink)}
 #more .bar{margin:4px 0 0}
 
-nav{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:14px}
-nav button{min-height:50px;padding:6px 4px;font-size:15px;font-weight:700;background:var(--card);color:var(--accent)}
+nav{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:12px}
+nav button{min-height:42px;padding:5px 4px;font-size:13px;font-weight:700;background:var(--card);color:var(--accent)}
 nav button[aria-selected=true]{background:var(--accent);color:var(--on)}
-.src-tabs{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-bottom:14px}
-.src-tabs button{min-height:42px;background:var(--tone);color:var(--text);font-size:14px}
+.src-tabs{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-bottom:12px}
+.src-tabs button{min-height:36px;background:var(--tone);color:var(--text);font-size:12.5px}
 .src-tabs button[aria-selected=true]{background:var(--accent);color:var(--on)}
-.m-subhead{font-size:15px;font-weight:700;margin:18px 0 6px;padding-top:14px;border-top:1px solid var(--line)}
+.m-subhead{font-size:13px;font-weight:700;margin:14px 0 6px;padding-top:12px;border-top:1px solid var(--line)}
 .m-subhead:first-child{margin-top:4px;padding-top:0;border-top:0}
 .alb-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .alb-search{flex:1 1 200px;display:flex;align-items:center;position:relative}
@@ -153,49 +154,49 @@ nav button[aria-selected=true]{background:var(--accent);color:var(--on)}
 .m-badge{font-size:12px;padding:2px 8px;border-radius:3px;background:var(--tone);color:var(--dim)}
 .m-badge.ok{color:var(--ok)}
 
-label.row,div.row{display:flex;align-items:center;gap:8px 14px;padding:12px 0;flex-wrap:wrap;min-height:62px;border-top:1px solid var(--line)}
+label.row,div.row{display:flex;align-items:center;gap:6px 12px;padding:9px 0;flex-wrap:wrap;min-height:50px;border-top:1px solid var(--line)}
 h2+.row,h2+[hidden]+.row,summary+.row,[role=tabpanel] section>.row:first-child{border-top:0}
-.row>span{flex:0 1 320px;min-width:0;font-weight:600}.row b{font-weight:inherit}
-.row small{display:block;color:var(--dim);font-size:13px;font-weight:400;line-height:1.5;max-width:44em}
-input,select,button{font:inherit;color:inherit;background:var(--tone);border:0;border-radius:3px;padding:8px 12px;min-height:40px}
-input[type=number]{width:92px;text-align:right}
-input[type=text],input[type=password]{width:240px;max-width:100%}
-select{min-width:200px;max-width:100%;cursor:pointer}
+.row>span{flex:0 1 280px;min-width:0;font-weight:600}.row b{font-weight:inherit}
+.row small{display:block;color:var(--dim);font-size:11.5px;font-weight:400;line-height:1.45;max-width:44em}
+input,select,button{font:inherit;color:inherit;background:var(--tone);border:0;border-radius:3px;padding:6px 10px;min-height:34px}
+input[type=number]{width:84px;text-align:right}
+input[type=text],input[type=password]{width:220px;max-width:100%}
+select{min-width:185px;max-width:100%;cursor:pointer}
 select option{background:var(--card);color:var(--text)}
-.unit{align-self:center;height:40px;line-height:40px;margin-left:-16px;padding-right:12px;min-width:38px;background:var(--tone);border-radius:0 3px 3px 0;color:var(--dim);font-style:normal;font-size:13px}
+.unit{align-self:center;height:34px;line-height:34px;margin-left:-14px;padding-right:10px;min-width:34px;background:var(--tone);border-radius:0 3px 3px 0;color:var(--dim);font-style:normal;font-size:11.5px}
 .unit:empty{display:none}
-input[type=checkbox]{appearance:none;flex:none;position:relative;width:48px;height:28px;min-height:0;padding:0;margin:0;border-radius:14px;background:var(--tone);box-shadow:inset 0 0 0 2px var(--dim);cursor:pointer;transition:background-color .15s}
-input[type=checkbox]::before{content:"";position:absolute;left:6px;top:6px;width:16px;height:16px;border-radius:50%;background:var(--dim);transition:transform .15s}
+input[type=checkbox]{appearance:none;flex:none;position:relative;width:42px;height:24px;min-height:0;padding:0;margin:0;border-radius:12px;background:var(--tone);box-shadow:inset 0 0 0 2px var(--dim);cursor:pointer;transition:background-color .15s}
+input[type=checkbox]::before{content:"";position:absolute;left:5px;top:5px;width:14px;height:14px;border-radius:50%;background:var(--dim);transition:transform .15s}
 input[type=checkbox]:checked{background:var(--accent);box-shadow:none}
-input[type=checkbox]:checked::before{transform:translateX(20px);background:var(--on)}
+input[type=checkbox]:checked::before{transform:translateX(18px);background:var(--on)}
 input:disabled{opacity:.5;cursor:default}
 .row a{color:var(--accent)}
-button{cursor:pointer;padding:8px 18px;font-weight:600}
+button{cursor:pointer;padding:6px 15px;font-weight:600}
 @media (hover:hover){button:not(:disabled):hover,summary:hover{filter:brightness(1.08)}}
 button.main{background:var(--accent);color:var(--on)}
 button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .buttons{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 #presets{display:grid;grid-template-columns:repeat(3,1fr);margin-bottom:6px}
-#presets button{text-align:left;padding:10px 14px;border-left:4px solid transparent}
-#presets button small{display:block;font-weight:400;color:var(--dim);font-size:12.5px;margin-top:2px}
+#presets button{text-align:left;padding:8px 12px;border-left:4px solid transparent}
+#presets button small{display:block;font-weight:400;color:var(--dim);font-size:11.5px;margin-top:2px}
 #presets button[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--card))}
 #presets button[aria-pressed=true] b{color:var(--accent)}
-#presetNote{margin:0 0 10px;font-size:13px}
-.tx-health{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:4px;margin:0 0 12px;border-left:4px solid var(--ok);background:color-mix(in srgb,var(--ok) 10%,var(--card));font-size:13.5px}
+#presetNote{margin:0 0 10px;font-size:11.5px}
+.tx-health{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:4px;margin:0 0 10px;border-left:4px solid var(--ok);background:color-mix(in srgb,var(--ok) 10%,var(--card));font-size:12px}
 .tx-health.warn{border-color:#d97706;background:color-mix(in srgb,#d97706 11%,var(--card))}
 .tx-health.bad{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 11%,var(--card))}
-.tx-health b{display:block;font-size:14px;margin-bottom:2px}
-.tx-health small{display:block;color:var(--dim);font-size:12.5px}
-.cycle-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:0 0 12px}
-.cycle-bar button{min-height:30px;padding:4px 10px;font-size:12.5px;font-weight:500;border-radius:999px;background:var(--tone);border:1px solid var(--line)}
+.tx-health b{display:block;font-size:12.5px;margin-bottom:2px}
+.tx-health small{display:block;color:var(--dim);font-size:11.5px}
+.cycle-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:0 0 10px}
+.cycle-bar button{min-height:28px;padding:3px 9px;font-size:11.5px;font-weight:500;border-radius:999px;background:var(--tone);border:1px solid var(--line)}
 .cycle-bar button.active{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--card));color:var(--accent);font-weight:600}
-.cycle-meta{font-size:12.5px;color:var(--dim);margin:0 0 8px}
-.cal-box{border:1px solid var(--line);border-radius:6px;padding:12px 14px;margin:0 0 12px;background:color-mix(in srgb,var(--tone) 38%,var(--card))}
+.cycle-meta{font-size:11.5px;color:var(--dim);margin:0 0 8px}
+.cal-box{border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin:0 0 10px;background:color-mix(in srgb,var(--tone) 38%,var(--card))}
 .cal-head{display:flex;align-items:center;justify-content:flex-start;gap:10px 20px;flex-wrap:wrap}
-.cal-head b{font-size:14px}
-.cal-head small{display:block;font-size:12.5px;color:var(--dim)}
-#calTbl{margin-top:8px;font-size:13px;font-variant-numeric:tabular-nums}
+.cal-head b{font-size:12.5px}
+.cal-head small{display:block;font-size:11.5px;color:var(--dim)}
+#calTbl{margin-top:8px;font-size:12px;font-variant-numeric:tabular-nums}
 #calTbl th,#calTbl td{padding:5px 8px;text-align:right;border-top:1px solid var(--line)}
 #calTbl th:first-child,#calTbl td:first-child{text-align:left;padding-left:0}
 #calTbl tr:first-child th{border-top:0;color:var(--dim);font-weight:500;font-size:12px}
@@ -212,7 +213,7 @@ table{border-collapse:collapse;width:100%}
 #speeds{margin:10px 0;font-variant-numeric:tabular-nums}
 #speeds td{padding:7px 0 7px 10px;text-align:right;border-top:1px solid var(--line)}
 #speeds td:first-child{text-align:left;padding-left:0}
-#speeds tr:first-child td{border:0;color:var(--dim);font-size:13px}
+#speeds tr:first-child td{border:0;color:var(--dim);font-size:11.5px}
 #speeds td.no{color:var(--dim);text-decoration:line-through}
 /* Covers the bar at the top and nothing that can be clicked below it */
 #msg{position:fixed;z-index:3;top:0;left:0;right:0;min-height:60px;display:grid;place-items:center;text-align:center;background:var(--accent);color:var(--on);padding:10px 20px;font-weight:600;opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s;pointer-events:none}
@@ -222,10 +223,10 @@ dialog::backdrop{background:#0008}
 dialog p{margin:0 0 18px;font-size:16px}
 dialog .buttons{justify-content:flex-end;margin:0}
 pre{background:var(--tone);padding:12px;overflow:auto;max-height:420px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
-#foot{font-size:13px}#foot a{color:inherit}
+#foot{font-size:11.5px}#foot a{color:inherit}
 [hidden]{display:none!important}
 @media (min-width:1000px){
-#cols{display:grid;grid-template-columns:minmax(320px,380px) minmax(0,1fr);gap:24px;align-items:start}
+#cols{display:grid;grid-template-columns:minmax(256px,304px) minmax(0,1fr);gap:20px;align-items:start}
 #foot{grid-column:2;margin:0}}
 /* Only where all of it fits */
 @media (min-width:1000px) and (min-height:860px){#panel:not(:has([open])){position:sticky;top:80px}}
@@ -420,7 +421,7 @@ nav{grid-template-columns:repeat(4,1fr)}
   <label class="row"><span data-t="upMode"></span><select data-s="upsampling.mode"><option value="off" data-t="upOff"></option><option value="pcm">PCM</option><option value="dsd">DSD</option></select></label>
   <label class="row" data-up="pcm"><span><b data-t="upPcm"></b><small data-t="upPcmHint"></small></span><select data-s="upsampling.pcm" data-number><option value="2">88.2 / 96 kHz</option><option value="4">176.4 / 192 kHz</option><option value="8">352.8 / 384 kHz</option></select></label>
   <label class="row" data-up="dsd"><span><b data-t="upDsd"></b><small id="dsdNote"></small></span><select data-s="upsampling.dsd" data-number id="dsdRate"><option value="64">DSD64</option><option value="128">DSD128</option><option value="256">DSD256</option><option value="512">DSD512</option></select></label>
-  <label class="row" data-up="dsd"><span><b data-t="upMod"></b><small data-t="upModHint"></small></span><select data-s="upsampling.modulator"><option value="sdm5" data-t="sdm5"></option><option value="sdm7" data-t="sdm7"></option><option value="ec5" data-t="ec5"></option><option value="ec7" data-t="ec7"></option></select></label>
+  <label class="row" data-up="dsd"><span><b data-t="upMod"></b><small data-t="upModHint"></small></span><select data-s="upsampling.modulator"><option value="sdm5" data-t="sdm5"></option><option value="sdm7" data-t="sdm7"></option><option value="ec5" data-t="ec5"></option><option value="mash7" data-t="mash7"></option><option value="cascade7" data-t="cascade7"></option><option value="ec7" data-t="ec7"></option></select></label>
   <label class="row" data-up="pcm dsd"><span><b data-t="upFilter"></b><small id="filterNote"></small></span><select data-s="upsampling.filter" id="filter"></select></label>
   <label class="row" data-up="dsd"><span><b data-t="upFamily"></b><small data-t="upFamilyHint"></small></span><select data-s="upsampling.family"><option value="own" data-t="familyOwn"></option><option value="cd" data-t="familyCd"></option></select></label>
   <label class="row" data-up="pcm dsd"><span><b data-t="upRoom"></b><small data-t="upRoomHint"></small></span><input type="number" min="-12" max="0" step="0.5" data-s="upsampling.headroom_db" data-number><i class="unit">dB</i></label>
@@ -626,7 +627,7 @@ mSmbEmpty:'尚未設定 NAS 網路共用資料夾。',mSmbAdd:'新增 NAS 共用
 mBrHint:'從這台電腦或手機選擇一個音樂資料夾，由瀏覽器依序串流至 rooNAA 播放（播放期間請保持此分頁開啟）。註：瀏覽器跳出「上傳檔案」提示僅為本機讀取授權，實際會逐首邊傳邊播，不會一次上傳全部檔案。',mBrPick:'選擇資料夾',mBrReading:n=>`正在讀取 ${n} 個音訊檔的 Disc / Track 標籤…`,mBrReady:(f,n)=>`資料夾「${f}」共 ${n} 首（已依 Disc / Track 排序）`,mBrSending:(i,n,name)=>`正在傳送第 ${i}/${n} 首：${name}`,mBrEmpty:'所選資料夾內沒有支援的音訊檔案',
 mUp:'↑ 上一層',mPlayFolder:'▶ 播放此資料夾',mStop:'■ 停止',mEmptyDir:'此資料夾內沒有子資料夾或支援的音訊檔案',mQueueTitle:(f,i,n)=>`正在播放佇列：${f}（${i}/${n}）`,mSrcLabel:{usb:'USB 儲存裝置',smb:'NAS (SMB)',browser:'本機資料夾'},
 localErr:{busy:'rooPlayer 正在播放，無法啟動本機音樂播放',format:'不支援這個檔案格式',channels:'只支援單聲道與立體聲',rate:'DAC 不支援這個取樣率',no_device:'沒有找到 DAC',device_lost:'DAC 已中斷連線',device_error:'無法開啟 DAC',empty_folder:'此資料夾內沒有可播放的音訊檔案'},yes:'確定',no:'取消',advanced:'進階設定',presetNone:'目前是自訂的組合',presetBuffer:n=>`緩衝 ${n} ms`,facts:'詳細數據',source:'來源',up:'升頻',upHint:'處理 44.1、48、88.2 與 96 kHz 的 PCM，由樹莓派計算。更高的取樣率、原生 DSD，以及 rooPlayer 傳來的所有音訊（Roo Bridge 或 DLNA）都原樣送出，要升頻請在 rooPlayer 設定。Spotify Connect 要在「音源」分頁另外開啟。',upMode:'升頻方式',upOff:'關閉（原樣送出）',upPcm:'PCM 取樣率',upPcmHint:'DAC 不支援時改用較低的一級',upDsd:'DSD 規格',upMod:'調變器',upModHint:'超淨補償的優點在 DSD64。DSD128 以上，7 階標準在這裡的量測比較好，負載也低',
-sdm5:'5 階標準',sdm7:'7 階標準',ec5:'5 階超淨補償',ec7:'7 階超淨補償',upFilter:'濾波器',filters:{'roo-gauss-pro':'高斯精粹・線性','roo-gauss-pro-mid':'高斯精粹・中間','hqp-psg-long-mp':'高斯精粹・最小','roo-gauss-short-mid':'高斯短階・中間','smooth-linear':'柔順緩降・線性','smooth-min':'柔順緩降・最小','poly-ext3':'深度切趾・長階','sinc-m':'百萬階・磚牆'},sincNote:'按下播放後會晚約 1 秒才有聲音',
+sdm5:'5 階標準',sdm7:'7 階標準',ec5:'5 階超淨補償',mash7:'7 階雙級管線 (MASH-7)',cascade7:'7 階級聯 (CASCADE-7)',ec7:'7 階超淨補償',upFilter:'濾波器',filters:{'roo-gauss-pro':'高斯精粹・線性','roo-gauss-pro-mid':'高斯精粹・中間','hqp-psg-long-mp':'高斯精粹・最小','roo-gauss-short-mid':'高斯短階・中間','smooth-linear':'柔順緩降・線性','smooth-min':'柔順緩降・最小','poly-ext3':'深度切趾・長階','sinc-m':'百萬階・磚牆'},sincNote:'按下播放後會晚約 1 秒才有聲音',
 upFamily:'48 / 96 kHz 音源的 DSD',upFamilyHint:'播放 48 或 96 kHz 音源沒有聲音或有雜音時，改用 44.1 kHz 系列',familyOwn:'48 kHz 系列',familyCd:'44.1 kHz 系列',upRoom:'音量餘量',upRoomHint:'升頻前先降低音量，避免峰值超過上限。−3 dB 時 DSD 不會壓縮峰值',
 speed:'測試這台樹莓派的速度',speedNone:'還沒有測試。測試約需半分鐘，要先停止播放。',speedRun:'測試中，請先不要播放…',speedBusy:'請先停止播放，再測試速度',speedDone:n=>`數字是計算速度，1 為剛好跟上播放。達到 ${n} 才會使用。`,speedClock:n=>`測試時的處理器時脈：${n} MHz。`,boost:'處理器 1.8 GHz',boostHint:'約快兩成，但也更熱，請先加裝散熱片或風扇。改變後會重新啟動並重測速度',boostNot:'已開啟，但這塊板子沒有跑到 1.8 GHz',boostOn:'開啟 1.8 GHz？樹莓派會更熱，並會重新啟動，播放會中斷。',boostOff:'改回 1.5 GHz？樹莓派會重新啟動，播放會中斷。',cpu_:'處理器時脈',weak:'（供電不足）',tooSlow:x=>`這台樹莓派跑不動這個組合，會改用 ${x}`,tooSlowAll:'這台樹莓派跑不動這款調變器，會原樣送出',filterSlow:'這台樹莓派跑不動，會改用「高斯短階・中間」',notFast:'跑不動',
 upTo:x=>`樹莓派升頻到 ${x}`,upLoad:'升頻負載',upLimited:'超過上限的取樣',upSlow:'樹莓派來不及計算，請改用較低的 DSD 規格或較簡單的調變器',upUntouched:'原樣送出',upPlayer:'來源是 rooPlayer，直接輸出，不升頻',throttled:'（已降速）',
@@ -669,7 +670,7 @@ mSmbEmpty:'No NAS SMB shares configured yet.',mSmbAdd:'Add NAS SMB share',mSmbSc
 mBrHint:'Pick a music folder on this computer or phone to stream sequentially to rooNAA (keep this browser tab open while playing). Note: the browser’s “Upload files” prompt only grants local read access—tracks are streamed one by one, not uploaded all at once.',mBrPick:'Choose folder',mBrReading:n=>`Reading Disc / Track tags for ${n} audio files…`,mBrReady:(f,n)=>`Folder “${f}” — ${n} tracks (sorted by Disc / Track)`,mBrSending:(i,n,name)=>`Streaming track ${i}/${n}: ${name}`,mBrEmpty:'No supported audio files found in the selected folder',
 mUp:'↑ Up',mPlayFolder:'▶ Play folder',mStop:'■ Stop',mEmptyDir:'No subfolders or supported audio files here',mQueueTitle:(f,i,n)=>`Playing queue: ${f} (${i}/${n})`,mSrcLabel:{usb:'USB Drive',smb:'NAS (SMB)',browser:'Local Folder'},
 localErr:{busy:'rooPlayer is playing, so folder playback was not accepted',format:'This file format is not supported',channels:'Only mono and stereo are supported',rate:'The DAC does not support this sample rate',no_device:'No DAC found',device_lost:'The DAC was disconnected',device_error:'The DAC cannot be opened',empty_folder:'No playable audio files in this folder'},yes:'OK',no:'Cancel',advanced:'Advanced settings',presetNone:'These are your own settings',presetBuffer:n=>`${n} ms buffer`,facts:'Details',source:'Source',up:'Upsampling',upHint:'For PCM of 44.1, 48, 88.2 and 96 kHz, calculated by the Raspberry Pi. Higher sample rates, native DSD, and everything from rooPlayer (Roo Bridge or DLNA) go on unchanged. rooPlayer has its own upsampling settings. Spotify Connect has its own switch on the Sources tab.',upMode:'Upsample to',upOff:'Off (unchanged)',upPcm:'PCM sample rate',upPcmHint:'The next lower one if the DAC does not take it',upDsd:'DSD rate',upMod:'Modulator',upModHint:'Ultra is better at DSD64. From DSD128 on, standard 7th order measures better here, with less load',
-sdm5:'5th order standard',sdm7:'7th order standard',ec5:'5th order Ultra',ec7:'7th order Ultra',upFilter:'Filter',filters:{'roo-gauss-pro':'Roo-Gauss Lin','roo-gauss-pro-mid':'Roo-Gauss Mid','hqp-psg-long-mp':'Roo-Gauss Min','roo-gauss-short-mid':'Roo-Gauss Short','smooth-linear':'Gauss-Smooth Lin','smooth-min':'Gauss-Smooth Min','poly-ext3':'Kaiser-Apod FFT','sinc-m':'Kaiser-1M FFT'},sincNote:'Sound starts about 1 second after play',
+sdm5:'5th order standard',sdm7:'7th order standard',ec5:'EC-5 Ultra',mash7:'MASH-7',cascade7:'CASCADE-7',ec7:'EC-7 Ultra',upFilter:'Filter',filters:{'roo-gauss-pro':'Roo-Gauss Lin','roo-gauss-pro-mid':'Roo-Gauss Mid','hqp-psg-long-mp':'Roo-Gauss Min','roo-gauss-short-mid':'Roo-Gauss Short','smooth-linear':'Gauss-Smooth Lin','smooth-min':'Gauss-Smooth Min','poly-ext3':'Kaiser-Apod FFT','sinc-m':'Kaiser-1M FFT'},sincNote:'Sound starts about 1 second after play',
 upFamily:'DSD of 48 / 96 kHz sources',upFamilyHint:'Use multiples of 44.1 kHz if there is no sound or noise with 48 or 96 kHz sources',familyOwn:'Multiples of 48 kHz',familyCd:'Multiples of 44.1 kHz',upRoom:'Headroom',upRoomHint:'Lowers the volume first, so that peaks stay below the limit. At −3 dB, DSD does not compress peaks',
 speed:'Test the speed of this Raspberry Pi',speedNone:'Not tested yet. The test takes about half a minute. Stop playback first.',speedRun:'Testing, please do not play anything…',speedBusy:'Stop playback before the speed test',speedDone:n=>`The numbers are the speed of the calculation. 1 just keeps up with playback. ${n} is needed.`,speedClock:n=>`Processor clock during the test: ${n} MHz.`,boost:'Processor at 1.8 GHz',boostHint:'About a fifth faster, but hotter. Add a heatsink or a fan first. A change restarts the device and tests the speed again',boostNot:'On, but this board does not reach 1.8 GHz',boostOn:'Turn on 1.8 GHz? The Raspberry Pi gets hotter. It restarts now and playback stops.',boostOff:'Go back to 1.5 GHz? The Raspberry Pi restarts now and playback stops.',cpu_:'Processor clock',weak:' (weak supply)',tooSlow:x=>`This Raspberry Pi is too slow for this combination and will use ${x}`,tooSlowAll:'This Raspberry Pi is too slow for this modulator. Audio goes on unchanged',filterSlow:'This Raspberry Pi is too slow and will use “Roo-Gauss Short”',notFast:'too slow',
 upTo:x=>`Upsampled here to ${x}`,upLoad:'Upsampling load',upLimited:'Samples above the limit',upSlow:'The Raspberry Pi cannot keep up. Use a lower DSD rate or a simpler modulator',upUntouched:'unchanged',upPlayer:'The source is rooPlayer: plain output, no upsampling',throttled:' (slowed down)',
@@ -822,7 +823,7 @@ $('#log').onclick=async()=>{const p=$('#logText');p.hidden=!p.hidden;if(!p.hidde
 $('#lang').onclick=()=>{lang=lang==='zh'?'en':'zh';try{localStorage.setItem('lang',lang)}catch(e){}words();if(last)show(last);fields()};
 const khz=r=>r/1000+' kHz',dsdName=r=>'DSD'+Math.round(r/(r%44100?48000:44100))+(r%44100?' (48k)':'');
 const us=v=>v>=1000?(v/1000).toFixed(2)+' ms':v.toFixed(0)+' µs';
-const SOURCE_RATES=[44100,48000],MODS=['sdm5','sdm7','ec5','ec7'];
+const SOURCE_RATES=[44100,48000],MODS=['sdm5','sdm7','ec5','mash7','cascade7','ec7'];
 function showSpeeds(d){showBoost(d);const r=d.speeds,run=d.speed_test!=null,u=d.settings.upsampling;$('#speed').disabled=run;$('#speedBar').hidden=!run;$('#speedBar i').style.width=(d.speed_test||0)*100+'%';
   $('#speedNote').textContent=run?t('speedRun'):r?t('speedDone')(r.needed)+(r.clock_mhz?' '+t('speedClock')(r.clock_mhz):''):t('speedNone');$('#speeds').hidden=run||!r;$('#dsdNote').textContent=$('#filterNote').textContent='';
   if(u.filter==='sinc-m')$('#filterNote').textContent=t('sincNote');
